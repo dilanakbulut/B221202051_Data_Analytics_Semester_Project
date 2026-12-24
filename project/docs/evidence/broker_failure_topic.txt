@@ -1,0 +1,11 @@
+﻿# kafka2 stopped at 2026-11-16 12:24:12Z - topic state 20 s later
+Topic: telco-events	TopicId: hI1dzYCcTVWQ6z4tNm0-6Q	PartitionCount: 3	ReplicationFactor: 2	Configs: min.insync.replicas=1,retention.ms=604800000
+	Topic: telco-events	Partition: 0	Leader: 3	Replicas: 2,3	Isr: 3	Elr: 	LastKnownElr: 
+	Topic: telco-events	Partition: 1	Leader: 3	Replicas: 3,1	Isr: 3,1	Elr: 	LastKnownElr: 
+	Topic: telco-events	Partition: 2	Leader: 1	Replicas: 1,2	Isr: 1	Elr: 	LastKnownElr: 
+
+# after kafka2 restarted (ISR back to 2 replicas)
+Topic: telco-events	TopicId: hI1dzYCcTVWQ6z4tNm0-6Q	PartitionCount: 3	ReplicationFactor: 2	Configs: min.insync.replicas=1,retention.ms=604800000
+	Topic: telco-events	Partition: 0	Leader: 3	Replicas: 2,3	Isr: 3,2	Elr: 	LastKnownElr: 
+	Topic: telco-events	Partition: 1	Leader: 3	Replicas: 3,1	Isr: 3,1	Elr: 	LastKnownElr: 
+	Topic: telco-events	Partition: 2	Leader: 1	Replicas: 1,2	Isr: 1,2	Elr: 	LastKnownElr: 

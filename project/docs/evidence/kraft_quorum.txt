@@ -1,0 +1,8 @@
+﻿ClusterId:              Y2h1cm4tc3RyZWFtaW5nMQ
+LeaderId:               1
+LeaderEpoch:            4
+HighWatermark:          2568
+MaxFollowerLag:         0
+MaxFollowerLagTimeMs:   0
+CurrentVoters:          [{"id": 1, "endpoints": ["CONTROLLER://kafka1:9093"]}, {"id": 2, "endpoints": ["CONTROLLER://kafka2:9093"]}, {"id": 3, "endpoints": ["CONTROLLER://kafka3:9093"]}]
+CurrentObservers:       []

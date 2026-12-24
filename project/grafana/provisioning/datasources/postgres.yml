@@ -1,0 +1,17 @@
+apiVersion: 1
+datasources:
+  - name: Analytics PostgreSQL
+    uid: analytics-pg
+    type: grafana-postgresql-datasource
+    access: proxy
+    url: postgres:5432
+    user: grafana
+    isDefault: true
+    jsonData:
+      database: analytics
+      sslmode: disable
+      postgresVersion: 1600
+      timescaledb: false
+      timeInterval: 5s
+    secureJsonData:
+      password: grafana

@@ -1,0 +1,144 @@
+{
+  "trained_at": "2026-11-16T11:19:26+00:00",
+  "spark_version": "4.0.1",
+  "rows": {
+    "history": 5634,
+    "train": 4551,
+    "test": 1083
+  },
+  "class_weights": {
+    "0": 0.6812874251497006,
+    "1": 1.8790255986787778
+  },
+  "best_model": "LogisticRegression",
+  "models": {
+    "LogisticRegression": {
+      "auc": 0.8471064182340631,
+      "pr_auc": 0.6702447678106054,
+      "accuracy": 0.7294552169898431,
+      "precision": 0.4904862579281184,
+      "recall": 0.8169014084507042,
+      "f1": 0.6129458388375165,
+      "f1_weighted": 0.7450835154077207,
+      "confusion": {
+        "tn": 558,
+        "fp": 241,
+        "fn": 52,
+        "tp": 232
+      },
+      "cv_auc": 0.839877347838757,
+      "params": {
+        "regParam": 0.0,
+        "elasticNetParam": 0.0
+      },
+      "train_seconds": 205.7
+    },
+    "RandomForest": {
+      "auc": 0.8534876341906293,
+      "pr_auc": 0.6752329914588561,
+      "accuracy": 0.7479224376731302,
+      "precision": 0.5119825708061002,
+      "recall": 0.8274647887323944,
+      "f1": 0.6325706594885598,
+      "f1_weighted": 0.762108355580579,
+      "confusion": {
+        "tn": 575,
+        "fp": 224,
+        "fn": 49,
+        "tp": 235
+      },
+      "cv_auc": 0.8362518640235068,
+      "params": {
+        "numTrees": 200,
+        "maxDepth": 6
+      },
+      "train_seconds": 315.6
+    },
+    "GBT": {
+      "auc": 0.8525181124292744,
+      "pr_auc": 0.6782252992658838,
+      "accuracy": 0.7479224376731302,
+      "precision": 0.5120350109409191,
+      "recall": 0.823943661971831,
+      "f1": 0.6315789473684211,
+      "f1_weighted": 0.7620469456188949,
+      "confusion": {
+        "tn": 576,
+        "fp": 223,
+        "fn": 50,
+        "tp": 234
+      },
+      "cv_auc": 0.8367752330822688,
+      "params": {
+        "maxDepth": 3,
+        "maxIter": 50
+      },
+      "train_seconds": 367.9
+    }
+  },
+  "top_features": {
+    "kind": "coefficient",
+    "values": [
+      [
+        "tenure_imp",
+        -1.4475310590090134
+      ],
+      [
+        "MonthlyCharges_imp",
+        -1.327494423016321
+      ],
+      [
+        "avg_monthly_spend_imp",
+        -1.2935901520306738
+      ],
+      [
+        "InternetService_ohe_Fiber optic",
+        0.7445910441479393
+      ],
+      [
+        "total_charges_num_imp",
+        0.6833085961740611
+      ],
+      [
+        "InternetService_ohe_DSL",
+        -0.6410740060198075
+      ],
+      [
+        "Contract_ohe_Two year",
+        -0.37855402765516327
+      ],
+      [
+        "num_services_imp",
+        0.3398876510432341
+      ],
+      [
+        "StreamingTV_ohe_Yes",
+        0.31852204018930025
+      ],
+      [
+        "StreamingMovies_ohe_Yes",
+        0.3103697462632563
+      ],
+      [
+        "Contract_ohe_Month-to-month",
+        0.2654674311217578
+      ],
+      [
+        "InternetService_ohe_No",
+        -0.24869918210086703
+      ],
+      [
+        "OnlineSecurity_ohe_No internet service",
+        -0.24869918210086703
+      ],
+      [
+        "OnlineBackup_ohe_No internet service",
+        -0.24869918210086703
+      ],
+      [
+        "DeviceProtection_ohe_No internet service",
+        -0.24869918210086703
+      ]
+    ]
+  }
+}

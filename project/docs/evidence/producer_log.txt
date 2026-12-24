@@ -1,0 +1,20 @@
+﻿2026-11-16 12:22:02,999 [producer] topic telco-events ready with 3 partitions
+2026-11-16 12:22:03,082 [producer] sending /data/stream.csv to topic telco-events at 2.0 msg/s (loop=False)
+%4|1794831723.630|GETPID|telco-producer#producer-2| [thrd:main]: Failed to acquire idempotence PID from broker kafka2:19092/2: Broker: Coordinator load in progress: retrying
+%4|1794831724.156|GETPID|telco-producer#producer-2| [thrd:main]: Failed to acquire idempotence PID from broker kafka2:19092/2: Broker: Coordinator load in progress: retrying
+2026-11-16 12:22:27,031 [producer] sent 50 messages (acked 49, failed 0)
+2026-11-16 12:22:50,460 [producer] sent 100 messages (acked 99, failed 0)
+2026-11-16 12:23:15,556 [producer] sent 150 messages (acked 149, failed 0)
+2026-11-16 12:23:39,065 [producer] sent 200 messages (acked 199, failed 0)
+2026-11-16 12:24:02,496 [producer] sent 250 messages (acked 249, failed 0)
+%6|1794831855.404|FAIL|telco-producer#producer-2| [thrd:kafka2:19092/2]: kafka2:19092/2: Disconnected: connection closed by peer: receive 0 after POLLIN (after 138101ms in state UP)
+2026-11-16 12:24:25,974 [producer] sent 300 messages (acked 299, failed 0)
+2026-11-16 12:24:49,382 [producer] sent 350 messages (acked 349, failed 0)
+2026-11-16 12:25:12,849 [producer] sent 400 messages (acked 399, failed 0)
+2026-11-16 12:25:37,890 [producer] sent 450 messages (acked 449, failed 0)
+2026-11-16 12:26:01,246 [producer] sent 500 messages (acked 499, failed 0)
+2026-11-16 12:26:24,717 [producer] sent 550 messages (acked 549, failed 0)
+2026-11-16 12:26:48,398 [producer] sent 600 messages (acked 599, failed 0)
+2026-11-16 12:27:11,807 [producer] sent 650 messages (acked 649, failed 0)
+2026-11-16 12:27:36,062 [producer] sent 700 messages (acked 699, failed 0)
+2026-11-16 12:27:57,848 [producer] sent 750 messages (acked 749, failed 0)

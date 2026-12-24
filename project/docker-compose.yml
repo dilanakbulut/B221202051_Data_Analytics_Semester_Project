@@ -1,0 +1,197 @@
+# Real-time customer-churn analytics: Kafka (3 brokers, KRaft) -> Spark Structured
+# Streaming + MLlib -> PostgreSQL -> Grafana.   Start everything with:
+#     docker compose up -d --build
+# Host ports can be changed with env vars (KAFKA1_PORT, PG_PORT, SPARK_UI_PORT, GRAFANA_PORT ...).
+name: churn-streaming
+
+x-kafka-common: &kafka-common
+  image: apache/kafka:4.1.0
+  restart: unless-stopped
+  healthcheck:
+    test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:19092 > /dev/null 2>&1"]
+    interval: 10s
+    timeout: 20s
+    retries: 15
+    start_period: 20s
+
+x-kafka-env: &kafka-env
+  CLUSTER_ID: "Y2h1cm4tc3RyZWFtaW5nMQ"
+  KAFKA_PROCESS_ROLES: "broker,controller"          # combined mode: each node is broker + KRaft controller
+  KAFKA_CONTROLLER_QUORUM_VOTERS: "1@kafka1:9093,2@kafka2:9093,3@kafka3:9093"
+  KAFKA_CONTROLLER_LISTENER_NAMES: "CONTROLLER"
+  KAFKA_INTER_BROKER_LISTENER_NAME: "INTERNAL"
+  KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: "CONTROLLER:PLAINTEXT,INTERNAL:PLAINTEXT,EXTERNAL:PLAINTEXT"
+  KAFKA_LOG_DIRS: "/var/lib/kafka/data"
+  KAFKA_NUM_PARTITIONS: 3
+  KAFKA_DEFAULT_REPLICATION_FACTOR: 2
+  KAFKA_MIN_INSYNC_REPLICAS: 1
+  KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 3
+  KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 3
+  KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 2
+  KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+  KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+  KAFKA_HEAP_OPTS: "-Xmx512m -Xms512m"
+
+services:
+  # ------------------------------------------------------------------ Kafka cluster
+  kafka1:
+    <<: *kafka-common
+    hostname: kafka1
+    ports: ["${KAFKA1_PORT:-9092}:9092"]
+    environment:
+      <<: *kafka-env
+      KAFKA_NODE_ID: 1
+      KAFKA_LISTENERS: "INTERNAL://:19092,CONTROLLER://:9093,EXTERNAL://:9092"
+      KAFKA_ADVERTISED_LISTENERS: "INTERNAL://kafka1:19092,EXTERNAL://localhost:${KAFKA1_PORT:-9092}"
+    volumes: ["kafka1-data:/var/lib/kafka/data"]
+
+  kafka2:
+    <<: *kafka-common
+    hostname: kafka2
+    ports: ["${KAFKA2_PORT:-9094}:9094"]
+    environment:
+      <<: *kafka-env
+      KAFKA_NODE_ID: 2
+      KAFKA_LISTENERS: "INTERNAL://:19092,CONTROLLER://:9093,EXTERNAL://:9094"
+      KAFKA_ADVERTISED_LISTENERS: "INTERNAL://kafka2:19092,EXTERNAL://localhost:${KAFKA2_PORT:-9094}"
+    volumes: ["kafka2-data:/var/lib/kafka/data"]
+
+  kafka3:
+    <<: *kafka-common
+    hostname: kafka3
+    ports: ["${KAFKA3_PORT:-9096}:9096"]
+    environment:
+      <<: *kafka-env
+      KAFKA_NODE_ID: 3
+      KAFKA_LISTENERS: "INTERNAL://:19092,CONTROLLER://:9093,EXTERNAL://:9096"
+      KAFKA_ADVERTISED_LISTENERS: "INTERNAL://kafka3:19092,EXTERNAL://localhost:${KAFKA3_PORT:-9096}"
+    volumes: ["kafka3-data:/var/lib/kafka/data"]
+
+  # Creates the topic: 3 partitions, replication factor 2 (one-shot job).
+  kafka-init:
+    image: apache/kafka:4.1.0
+    depends_on:
+      kafka1: {condition: service_healthy}
+      kafka2: {condition: service_healthy}
+      kafka3: {condition: service_healthy}
+    entrypoint: ["/bin/bash", "-c"]
+    command:
+      - |
+        B=kafka1:19092,kafka2:19092,kafka3:19092
+        /opt/kafka/bin/kafka-topics.sh --bootstrap-server $$B --create --if-not-exists \
+          --topic telco-events --partitions 3 --replication-factor 2 \
+          --config retention.ms=604800000 --config min.insync.replicas=1
+        /opt/kafka/bin/kafka-topics.sh --bootstrap-server $$B --describe --topic telco-events
+    restart: "no"
+
+  # ------------------------------------------------------------------ storage
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: analytics
+      POSTGRES_USER: spark
+      POSTGRES_PASSWORD: spark
+    ports: ["${PG_PORT:-5432}:5432"]
+    volumes:
+      - ./postgres/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
+      - pg-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U spark -d analytics"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  # ------------------------------------------------------------------ batch jobs
+  # 1) Stratified split of the Kaggle CSV into history (80 %) and stream (20 %).
+  prepare:
+    build: {context: ., dockerfile: docker/python-apps.Dockerfile}
+    image: churn-python-apps:latest
+    command: ["python", "prepare/split_dataset.py"]
+    volumes: ["./data:/data"]
+    restart: "no"
+
+  # 2) Offline training of the MLlib pipelines; saves the best one to ./models.
+  trainer:
+    build: {context: ., dockerfile: spark/Dockerfile}
+    image: churn-spark:latest
+    depends_on:
+      prepare: {condition: service_completed_successfully}
+    command: ["spark-submit", "--driver-memory", "3g", "/app/train_model.py"]
+    environment:
+      FORCE_TRAIN: "${FORCE_TRAIN:-0}"
+    volumes:
+      - ./data:/data:ro
+      - ./models:/models
+    restart: "no"
+
+  # ------------------------------------------------------------------ streaming
+  # Consumer group A: Spark Structured Streaming + saved MLlib pipeline.
+  spark-streaming:
+    build: {context: ., dockerfile: spark/Dockerfile}
+    image: churn-spark:latest
+    depends_on:
+      trainer: {condition: service_completed_successfully}
+      kafka-init: {condition: service_completed_successfully}
+      postgres: {condition: service_healthy}
+    command: ["spark-submit", "--driver-memory", "2g", "/app/stream_predict.py"]
+    environment:
+      TRIGGER: "5 seconds"
+      MAX_OFFSETS_PER_TRIGGER: "500"
+    ports: ["${SPARK_UI_PORT:-4040}:4040"]
+    volumes:
+      - ./models:/models:ro
+      - spark-checkpoints:/checkpoints
+    restart: on-failure
+
+  # Consumer group B (optional part of the brief): archive raw events.
+  archiver:
+    image: churn-python-apps:latest
+    depends_on:
+      prepare: {condition: service_completed_successfully}
+      kafka-init: {condition: service_completed_successfully}
+      postgres: {condition: service_healthy}
+    command: ["python", "archiver/archive_consumer.py"]
+    restart: unless-stopped
+
+  # Replays data/stream.csv: one JSON message per row at RATE messages/second.
+  producer:
+    image: churn-python-apps:latest
+    depends_on:
+      prepare: {condition: service_completed_successfully}
+      kafka-init: {condition: service_completed_successfully}
+      spark-streaming: {condition: service_started}
+    command: ["python", "producer/producer.py"]
+    environment:
+      RATE: "${RATE:-2}"
+      LOOP: "${LOOP:-false}"
+    volumes: ["./data:/data:ro"]
+    restart: "no"
+
+  # ------------------------------------------------------------------ dashboard
+  grafana:
+    image: grafana/grafana-oss:12.4.3
+    restart: unless-stopped
+    depends_on:
+      postgres: {condition: service_healthy}
+    ports: ["${GRAFANA_PORT:-3000}:3000"]
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: admin
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/churn-monitor.json
+      GF_DASHBOARDS_MIN_REFRESH_INTERVAL: 5s
+      GF_NEWS_NEWS_FEED_ENABLED: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+
+volumes:
+  kafka1-data:
+  kafka2-data:
+  kafka3-data:
+  pg-data:
+  spark-checkpoints:

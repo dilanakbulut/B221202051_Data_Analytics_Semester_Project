@@ -1,0 +1,184 @@
+"""Offline training: fit and compare three MLlib pipelines on the history data,
+then save the best fitted pipeline for the streaming job.
+
+Steps (slide "Train offline, predict on the stream"):
+  01 Split      - history.csv was produced by the data-prep job; here it is split
+                  again into train (80 %) and test (20 %).
+  02 Pre-process- SQL cleaning, imputation, one-hot encoding, scaling (common.py).
+  03 Train      - Logistic Regression, Random Forest and Gradient-Boosted Trees,
+                  each tuned with 3-fold cross-validation on the training set.
+                  The feature stages are fitted once on the training set (their
+                  statistics - medians, category vocabularies, mean/std - do not
+                  use the label), then only the classifier is cross-validated on
+                  the cached feature vectors. The saved model is the complete
+                  PipelineModel: feature stages + best classifier.
+  04 Evaluate   - AUC-ROC, AUC-PR, accuracy, precision, recall, F1 on the test set.
+  05 Save       - the pipeline with the best cross-validated AUC -> /models/churn_pipeline
+"""
+import json
+import os
+import shutil
+import sys
+import time
+from datetime import datetime, timezone
+
+import csv
+
+from pyspark.ml import Pipeline, PipelineModel
+from pyspark.ml.classification import (GBTClassifier, LogisticRegression,
+                                       RandomForestClassifier)
+from pyspark.ml.evaluation import (BinaryClassificationEvaluator,
+                                   MulticlassClassificationEvaluator)
+from pyspark.ml.functions import vector_to_array
+from pyspark.ml.tuning import CrossValidator, ParamGridBuilder
+from pyspark.sql import functions as F
+
+from common import CSV_SCHEMA, preprocessing_stages, spark_session
+
+DATA = os.environ.get("HISTORY_CSV", "/data/history.csv")
+MODEL_DIR = os.environ.get("MODEL_DIR", "/models")
+MODEL_PATH = os.path.join(MODEL_DIR, "churn_pipeline")
+SEED = 42
+
+
+def class_weights(df):
+    """Balanced weights: w_c = N / (2 * N_c), so both classes weigh the same in total."""
+    counts = {r["label"]: r["count"] for r in df.groupBy("label").count().collect()}
+    n = sum(counts.values())
+    w = {k: n / (2.0 * v) for k, v in counts.items()}
+    return df.withColumn("class_weight", F.when(F.col("label") == 1.0, w[1.0]).otherwise(w[0.0])), w
+
+
+def evaluate(pred):
+    auc = BinaryClassificationEvaluator(metricName="areaUnderROC").evaluate(pred)
+    pr = BinaryClassificationEvaluator(metricName="areaUnderPR").evaluate(pred)
+    mc = lambda name, **kw: MulticlassClassificationEvaluator(metricName=name, **kw).evaluate(pred)
+    cm = {f"{int(r['label'])}{int(r['prediction'])}": r["count"]
+          for r in pred.groupBy("label", "prediction").count().collect()}
+    return {
+        "auc": auc,
+        "pr_auc": pr,
+        "accuracy": mc("accuracy"),
+        "precision": mc("precisionByLabel", metricLabel=1.0),
+        "recall": mc("recallByLabel", metricLabel=1.0),
+        "f1": mc("fMeasureByLabel", metricLabel=1.0),
+        "f1_weighted": mc("f1"),
+        "confusion": {"tn": cm.get("00", 0), "fp": cm.get("01", 0),
+                      "fn": cm.get("10", 0), "tp": cm.get("11", 0)},
+    }
+
+
+def feature_names(featurized):
+    """Names of the entries of the feature vector, read from the assembler metadata."""
+    meta = featurized.schema["raw_features"].metadata["ml_attr"]["attrs"]
+    names = {}
+    for group in meta.values():
+        for attr in group:
+            names[attr["idx"]] = attr["name"]
+    return [names[i] for i in range(len(names))]
+
+
+def main() -> int:
+    if os.path.exists(os.path.join(MODEL_PATH, "metadata")) and os.environ.get("FORCE_TRAIN") != "1":
+        print(f"[train] model already exists at {MODEL_PATH} (set FORCE_TRAIN=1 to retrain)")
+        return 0
+
+    spark = spark_session("churn-train")
+    raw = spark.read.csv(DATA, header=True, schema=CSV_SCHEMA)
+    data = raw.withColumn("label", F.when(F.col("Churn") == "Yes", 1.0).otherwise(0.0))
+    train, test = data.randomSplit([0.8, 0.2], seed=SEED)
+    train, weights = class_weights(train)
+    train.cache(); test.cache()
+    n_train, n_test = train.count(), test.count()
+    print(f"[train] history rows={data.count()} train={n_train} test={n_test} class weights={weights}")
+
+    candidates = {
+        "LogisticRegression": (
+            LogisticRegression(featuresCol="features", labelCol="label", weightCol="class_weight", maxIter=100),
+            lambda m: ParamGridBuilder().addGrid(m.regParam, [0.0, 0.01, 0.05])
+                                        .addGrid(m.elasticNetParam, [0.0, 1.0]).build(),
+        ),
+        "RandomForest": (
+            RandomForestClassifier(featuresCol="features", labelCol="label", weightCol="class_weight", seed=SEED),
+            lambda m: ParamGridBuilder().addGrid(m.numTrees, [100, 200])
+                                        .addGrid(m.maxDepth, [6, 10]).build(),
+        ),
+        "GBT": (
+            GBTClassifier(featuresCol="features", labelCol="label", weightCol="class_weight", seed=SEED),
+            lambda m: ParamGridBuilder().addGrid(m.maxDepth, [3, 5])
+                                        .addGrid(m.maxIter, [50, 100]).build(),
+        ),
+    }
+
+    # 02 Pre-process: fit the feature stages once and cache the feature vectors.
+    prep = Pipeline(stages=preprocessing_stages()).fit(train)
+    cols = ["features", "label", "class_weight"]
+    train_f = prep.transform(train).select(*cols).repartition(4).cache()
+    test_featurized = prep.transform(test).cache()
+    test_f = test_featurized.select("features", "label")
+    print(f"[train] feature vector size = {train_f.first()['features'].size}")
+
+    evaluator = BinaryClassificationEvaluator(metricName="areaUnderROC")
+    results, fitted = {}, {}
+    os.makedirs(MODEL_DIR, exist_ok=True)
+    for name, (clf, grid_fn) in candidates.items():
+        t0 = time.time()
+        cv = CrossValidator(estimator=clf, estimatorParamMaps=grid_fn(clf), evaluator=evaluator,
+                            numFolds=3, parallelism=4, seed=SEED)
+        cv_model = cv.fit(train_f)
+        best_idx = max(range(len(cv_model.avgMetrics)), key=lambda i: cv_model.avgMetrics[i])
+        params = {p.name: v for p, v in cv_model.getEstimatorParamMaps()[best_idx].items()}
+        pred = cv_model.bestModel.transform(test_f)
+        metrics = evaluate(pred)
+        metrics.update(cv_auc=cv_model.avgMetrics[best_idx], params=params,
+                       train_seconds=round(time.time() - t0, 1))
+        # Full pipeline = fitted feature stages + tuned classifier (refit on all training rows).
+        results[name], fitted[name] = metrics, PipelineModel(stages=prep.stages + [cv_model.bestModel])
+        print(f"[train] {name:18s} cv_auc={metrics['cv_auc']:.4f} test_auc={metrics['auc']:.4f} "
+              f"acc={metrics['accuracy']:.4f} f1={metrics['f1']:.4f} params={params} "
+              f"({metrics['train_seconds']}s)")
+        # Keep test-set scores for the ROC curves in the documentation.
+        scores = pred.select(F.col("label").cast("int").alias("label"),
+                             vector_to_array("probability")[1].alias("probability")).collect()
+        with open(os.path.join(MODEL_DIR, f"test_scores_{name}.csv"), "w", newline="") as fh:
+            w = csv.writer(fh)
+            w.writerow(["label", "probability"])
+            w.writerows((r["label"], r["probability"]) for r in scores)
+
+    best_name = max(results, key=lambda k: results[k]["cv_auc"])
+    best_model = fitted[best_name]
+    print(f"[train] best model by cross-validated AUC: {best_name}")
+
+    # Interpretability: feature importances (trees) or coefficients (LR).
+    names = feature_names(test_featurized)
+    clf_model = best_model.stages[-1]
+    if hasattr(clf_model, "featureImportances"):
+        values = clf_model.featureImportances.toArray().tolist()
+        kind = "importance"
+    else:
+        values = clf_model.coefficients.toArray().tolist()
+        kind = "coefficient"
+    ranked = sorted(zip(names, values), key=lambda x: abs(x[1]), reverse=True)[:15]
+
+    if os.path.exists(MODEL_PATH):
+        shutil.rmtree(MODEL_PATH)
+    best_model.write().overwrite().save(MODEL_PATH)
+
+    summary = {
+        "trained_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "spark_version": spark.version,
+        "rows": {"history": n_train + n_test, "train": n_train, "test": n_test},
+        "class_weights": {str(int(k)): v for k, v in weights.items()},
+        "best_model": best_name,
+        "models": results,
+        "top_features": {"kind": kind, "values": ranked},
+    }
+    with open(os.path.join(MODEL_DIR, "metrics.json"), "w") as fh:
+        json.dump(summary, fh, indent=2)
+    print(f"[train] saved {best_name} pipeline to {MODEL_PATH} and metrics to {MODEL_DIR}/metrics.json")
+    spark.stop()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

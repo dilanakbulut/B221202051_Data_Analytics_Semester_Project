@@ -1,0 +1,14 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Editor / tooling
+.github/modernize/
+.vscode/
+.claude/
+
+# Arsiv ve kisisel calisma notlari (kod degil)
+*.zip
+Proje_Anlatim_Sunumu*

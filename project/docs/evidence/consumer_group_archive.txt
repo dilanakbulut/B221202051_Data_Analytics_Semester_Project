@@ -1,0 +1,5 @@
+﻿
+GROUP           TOPIC           PARTITION  CURRENT-OFFSET  LOG-END-OFFSET  LAG             CONSUMER-ID                                  HOST            CLIENT-ID
+telco-archive   telco-events    2          464             464             0               rdkafka-2bfc51fb-39ce-43d7-8e02-6181b3e54a5e /172.19.0.3     rdkafka
+telco-archive   telco-events    1          507             507             0               rdkafka-2bfc51fb-39ce-43d7-8e02-6181b3e54a5e /172.19.0.3     rdkafka
+telco-archive   telco-events    0          438             438             0               rdkafka-2bfc51fb-39ce-43d7-8e02-6181b3e54a5e /172.19.0.3     rdkafka
