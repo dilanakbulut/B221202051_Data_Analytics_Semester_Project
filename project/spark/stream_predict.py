@@ -40,6 +40,7 @@ OUT_COLS = ["kafka_partition", "kafka_offset", "kafka_ts", "event_id", "event_ti
             "payment_method", "monthly_charges", "total_charges", "num_services",
             "probability", "prediction", "churn_actual", "risk_band"]
 
+# Tahminleri yazan SQL. Aynı (partition, offset) tekrar gelirse ikinci kez yazılmaz.
 INSERT_PRED = f"""
 INSERT INTO predictions (batch_id, processed_at, latency_ms, {', '.join(OUT_COLS)})
 VALUES %s
@@ -122,9 +123,11 @@ def write_batch(batch_df, batch_id):
 
     now = datetime.now(timezone.utc)
     values = []
+    # Batch içindeki her tahmin satırını veritabanı kaydına çevir.
     for r in rows:
         ev = r["event_time"]
         ev = ev.replace(tzinfo=timezone.utc) if ev is not None and ev.tzinfo is None else ev
+        # Gecikme = işleme zamanı - olayın üretildiği zaman (milisaniye).
         latency = (now - ev).total_seconds() * 1000.0 if ev is not None else None
         rec = r.asDict()
         for k in ("kafka_ts", "event_time"):
@@ -132,6 +135,7 @@ def write_batch(batch_df, batch_id):
                 rec[k] = rec[k].replace(tzinfo=timezone.utc)
         values.append((batch_id, now, latency, *[rec[c] for c in OUT_COLS]))
 
+    # Tüm satırları tek seferde predictions tablosuna yaz.
     with pg_connect() as conn, conn.cursor() as cur:
         execute_values(cur, INSERT_PRED, values, page_size=500)
     conn.close()
@@ -145,18 +149,23 @@ def main() -> int:
 
     spark = spark_session("churn-streaming", ui=True)
     best = publish_model_metrics()
+    # Eğitimde kaydedilen modeli (ön işleme + sınıflandırıcı) yükle.
     model = PipelineModel.load(MODEL_PATH)
     print(f"[stream] loaded {best} pipeline ({len(model.stages)} stages) from {MODEL_PATH}", flush=True)
     spark.streams.addListener(ProgressToPostgres())
 
+    # Kafka'dan canlı veri oku (streaming kaynağı).
     raw = (spark.readStream.format("kafka")
            .option("kafka.bootstrap.servers", BOOTSTRAP)
            .option("subscribe", TOPIC)
+           # earliest: topic'in başından başla.
            .option("startingOffsets", "earliest")
+           # Her batch'te en fazla bu kadar mesaj al.
            .option("maxOffsetsPerTrigger", MAX_OFFSETS)
            .option("failOnDataLoss", "false")
            .load())
 
+    # Mesajın JSON içeriğini sütunlara ayır; partition ve offset bilgisini de sakla.
     # Parse the JSON value into typed columns; keep Kafka metadata for traceability.
     events = (raw.select(F.col("partition").alias("kafka_partition"),
                          F.col("offset").alias("kafka_offset"),
@@ -166,8 +175,10 @@ def main() -> int:
               .withColumn("event_time", F.expr("try_cast(event_time AS TIMESTAMP)"))
               .filter(F.col("customerID").isNotNull()))
 
+    # TAHMİN: model her olay için iptal olasılığını ve sınıfını hesaplar.
     scored = model.transform(events)
 
+    # Veritabanına yazılacak sütunları seç.
     out = scored.select(
         "kafka_partition", "kafka_offset", "kafka_ts", "event_id", "event_time",
         F.col("customerID").alias("customer_id"), "gender",
@@ -175,15 +186,22 @@ def main() -> int:
         F.col("Contract").alias("contract"), F.col("InternetService").alias("internet_service"),
         F.col("PaymentMethod").alias("payment_method"), F.col("MonthlyCharges").alias("monthly_charges"),
         F.col("total_charges_num").alias("total_charges"), "num_services",
+        # probability: iptal olasılığı (0-1). prediction: 1 = iptal eder, 0 = kalır.
         vector_to_array("probability")[1].alias("probability"),
         F.col("prediction").cast("int").alias("prediction"),
+        # Gerçek sonuç: yalnızca tahmini kontrol etmek için saklanır, modele girmez.
         F.when(F.col("churn_label") == "Yes", 1).when(F.col("churn_label") == "No", 0).alias("churn_actual"),
+    # Risk grubu: HIGH_RISK ve üzeri yüksek, 0,40 ve üzeri orta, altı düşük.
     ).withColumn("risk_band", F.when(F.col("probability") >= HIGH_RISK, "high")
                                .when(F.col("probability") >= 0.4, "medium").otherwise("low"))
 
+    # Akışı başlat.
     query = (out.writeStream.queryName("churn_predictions")
+             # Her mikro-batch write_batch fonksiyonuna gönderilir (PostgreSQL'e yazar).
              .foreachBatch(write_batch)
+             # Checkpoint: Spark kaldığı yeri saklar, yeniden başlayınca oradan devam eder.
              .option("checkpointLocation", CHECKPOINT)
+             # İşleme aralığı (varsayılan 5 saniye).
              .trigger(processingTime=TRIGGER)
              .start())
     print(f"[stream] reading topic {TOPIC} from {BOOTSTRAP}; trigger every {TRIGGER}; "

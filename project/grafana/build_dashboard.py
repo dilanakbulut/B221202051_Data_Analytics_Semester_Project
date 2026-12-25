@@ -55,23 +55,28 @@ TF = "$__timeFilter(event_time)"
 
 panels = [
     # ---------------------------------------------------------------- row 1: KPIs
+    # Üst satırdaki sayaçlar. Her biri predictions tablosuna bir SQL sorgusu atar.
     stat("Events / min", (0, 0, 4, 4),
          "SELECT count(*) AS value FROM predictions WHERE event_time > now() - interval '1 minute'",
          color="blue", desc="Events scored by Spark during the last 60 seconds."),
+    # İşlenen toplam müşteri sayısı.
     stat("Customers scored", (4, 0, 4, 4), f"SELECT count(*) AS value FROM predictions WHERE {TF}",
          color="purple", desc="Total events in the selected time range."),
+    # Modelin 'iptal eder' dediği müşteri sayısı.
     stat("Churn alerts", (8, 0, 4, 4),
          f"SELECT coalesce(sum(prediction), 0) AS value FROM predictions WHERE {TF}",
          color="red", desc="Customers the model predicts will leave (prediction = 1)."),
     stat("Predicted churn rate", (12, 0, 4, 4),
          f"SELECT avg(prediction) AS value FROM predictions WHERE {TF}", unit="percentunit", decimals=1,
          color="orange"),
+    # Canlı doğruluk: tahmin ile gerçek sonuç aynıysa doğru sayılır.
     stat("Live accuracy", (16, 0, 4, 4),
          f"SELECT avg(CASE WHEN prediction = churn_actual THEN 1.0 ELSE 0.0 END) AS value "
          f"FROM predictions WHERE {TF} AND churn_actual IS NOT NULL", unit="percentunit", decimals=1,
          thresholds=[{"color": "red", "value": None}, {"color": "orange", "value": 0.65},
                      {"color": "green", "value": 0.75}],
          desc="Prediction vs. the true label carried in the event (label is NOT a model input)."),
+    # Gecikme: olayın üretilmesinden tahminin yazılmasına kadar geçen süre.
     stat("End-to-end latency", (20, 0, 4, 4),
          "SELECT avg(latency_ms) AS value FROM predictions WHERE processed_at > now() - interval '1 minute'",
          unit="ms", decimals=0,
@@ -95,6 +100,8 @@ panels = [
                                      {"id": "custom.fillOpacity", "value": 10},
                                      {"id": "custom.lineWidth", "value": 3},
                                      {"id": "custom.showPoints", "value": "always"}]}]),
+    # Tablo: modelin test sonuçlarını canlı akıştaki sonuçlarla yan yana gösterir.
+    # TP = doğru uyarı, FP = yanlış uyarı, FN = kaçırılan iptal.
     panel("table", "Model quality: offline test set vs. live stream", (16, 4, 8, 8),
           [target(f"""
 WITH live AS (
@@ -191,6 +198,7 @@ UNION ALL SELECT 'AUC-ROC', best.auc, NULL FROM best, live
                      color_override("archive (group B)", "#B877D9")]),
 
     # ---------------------------------------------------------------- row 5
+    # Tablo: modelin 'iptal eder' dediği son 20 müşteri.
     panel("table", "Latest churn alerts", (0, 27, 15, 9),
           [target(f"""SELECT event_time AS "time", customer_id AS "customer", tenure AS "tenure",
                             contract, monthly_charges AS "monthly charge",
@@ -238,6 +246,7 @@ dashboard = {
     "timezone": "browser",
     "editable": True,
     "graphTooltip": 1,
+    # Dashboard 5 saniyede bir yenilenir ve son 15 dakikayı gösterir.
     "refresh": "5s",
     "time": {"from": "now-15m", "to": "now"},
     "timepicker": {"refresh_intervals": ["5s", "10s", "30s", "1m"]},

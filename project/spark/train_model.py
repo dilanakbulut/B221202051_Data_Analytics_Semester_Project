@@ -49,16 +49,20 @@ def class_weights(df):
     return df.withColumn("class_weight", F.when(F.col("label") == 1.0, w[1.0]).otherwise(w[0.0])), w
 
 
+# Bir modelin tahminlerinden test metriklerini hesaplar.
 def evaluate(pred):
+    # AUC-ROC ve PR-AUC: modelin iptal edenleri ayırt etme gücü.
     auc = BinaryClassificationEvaluator(metricName="areaUnderROC").evaluate(pred)
     pr = BinaryClassificationEvaluator(metricName="areaUnderPR").evaluate(pred)
     mc = lambda name, **kw: MulticlassClassificationEvaluator(metricName=name, **kw).evaluate(pred)
+    # Karışıklık matrisi: (gerçek, tahmin) çiftlerini say. Örnek: '11' = TP, '01' = FP.
     cm = {f"{int(r['label'])}{int(r['prediction'])}": r["count"]
           for r in pred.groupBy("label", "prediction").count().collect()}
     return {
         "auc": auc,
         "pr_auc": pr,
         "accuracy": mc("accuracy"),
+        # Precision, recall ve F1 yalnızca iptal sınıfı (label = 1) için hesaplanır.
         "precision": mc("precisionByLabel", metricLabel=1.0),
         "recall": mc("recallByLabel", metricLabel=1.0),
         "f1": mc("fMeasureByLabel", metricLabel=1.0),
@@ -84,25 +88,33 @@ def main() -> int:
         return 0
 
     spark = spark_session("churn-train")
+    # Geçmiş veriyi (history.csv) oku.
     raw = spark.read.csv(DATA, header=True, schema=CSV_SCHEMA)
+    # Churn sütununu sayısal etikete çevir: Yes = 1, No = 0.
     data = raw.withColumn("label", F.when(F.col("Churn") == "Yes", 1.0).otherwise(0.0))
+    # Geçmiş veriyi %80 eğitim, %20 test olarak böl.
     train, test = data.randomSplit([0.8, 0.2], seed=SEED)
+    # Sınıf ağırlıkları: az sayıdaki iptal örneğine eğitimde daha fazla önem ver.
     train, weights = class_weights(train)
     train.cache(); test.cache()
     n_train, n_test = train.count(), test.count()
     print(f"[train] history rows={data.count()} train={n_train} test={n_test} class weights={weights}")
 
+    # Karşılaştırılacak üç model ve her biri için denenecek ayarlar (grid).
     candidates = {
+        # 1) Lojistik regresyon: iptal olasılığını hesaplar.
         "LogisticRegression": (
             LogisticRegression(featuresCol="features", labelCol="label", weightCol="class_weight", maxIter=100),
             lambda m: ParamGridBuilder().addGrid(m.regParam, [0.0, 0.01, 0.05])
                                         .addGrid(m.elasticNetParam, [0.0, 1.0]).build(),
         ),
+        # 2) Random Forest: çok sayıda karar ağacının ortak kararı.
         "RandomForest": (
             RandomForestClassifier(featuresCol="features", labelCol="label", weightCol="class_weight", seed=SEED),
             lambda m: ParamGridBuilder().addGrid(m.numTrees, [100, 200])
                                         .addGrid(m.maxDepth, [6, 10]).build(),
         ),
+        # 3) GBT: her yeni ağaç öncekilerin hatasını azaltır.
         "GBT": (
             GBTClassifier(featuresCol="features", labelCol="label", weightCol="class_weight", seed=SEED),
             lambda m: ParamGridBuilder().addGrid(m.maxDepth, [3, 5])
@@ -111,8 +123,10 @@ def main() -> int:
     }
 
     # 02 Pre-process: fit the feature stages once and cache the feature vectors.
+    # Ön işleme adımlarını yalnızca eğitim verisinden öğren (fit).
     prep = Pipeline(stages=preprocessing_stages()).fit(train)
     cols = ["features", "label", "class_weight"]
+    # Aynı dönüşümü eğitim ve test verisine uygula (transform).
     train_f = prep.transform(train).select(*cols).repartition(4).cache()
     test_featurized = prep.transform(test).cache()
     test_f = test_featurized.select("features", "label")
@@ -121,13 +135,18 @@ def main() -> int:
     evaluator = BinaryClassificationEvaluator(metricName="areaUnderROC")
     results, fitted = {}, {}
     os.makedirs(MODEL_DIR, exist_ok=True)
+    # Her modeli sırayla eğit ve test et.
     for name, (clf, grid_fn) in candidates.items():
         t0 = time.time()
+        # 3 katlı çapraz doğrulama: her ayar kombinasyonu AUC ile puanlanır.
         cv = CrossValidator(estimator=clf, estimatorParamMaps=grid_fn(clf), evaluator=evaluator,
                             numFolds=3, parallelism=4, seed=SEED)
+        # Eğitim burada yapılır.
         cv_model = cv.fit(train_f)
+        # En yüksek ortalama AUC değerini veren ayarı bul.
         best_idx = max(range(len(cv_model.avgMetrics)), key=lambda i: cv_model.avgMetrics[i])
         params = {p.name: v for p, v in cv_model.getEstimatorParamMaps()[best_idx].items()}
+        # En iyi ayarla eğitilen modeli ayrılmış test verisinde değerlendir.
         pred = cv_model.bestModel.transform(test_f)
         metrics = evaluate(pred)
         metrics.update(cv_auc=cv_model.avgMetrics[best_idx], params=params,
@@ -145,6 +164,7 @@ def main() -> int:
             w.writerow(["label", "probability"])
             w.writerows((r["label"], r["probability"]) for r in scores)
 
+    # En iyi model: çapraz doğrulama AUC puanı en yüksek olan (test puanı değil).
     best_name = max(results, key=lambda k: results[k]["cv_auc"])
     best_model = fitted[best_name]
     print(f"[train] best model by cross-validated AUC: {best_name}")
@@ -162,6 +182,7 @@ def main() -> int:
 
     if os.path.exists(MODEL_PATH):
         shutil.rmtree(MODEL_PATH)
+    # Seçilen modeli ön işleme adımlarıyla birlikte diske kaydet; akışta bu yüklenir.
     best_model.write().overwrite().save(MODEL_PATH)
 
     summary = {

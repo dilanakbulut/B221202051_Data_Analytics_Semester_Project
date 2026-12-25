@@ -55,23 +55,29 @@ def connect_db():
     raise SystemExit("PostgreSQL not reachable")
 
 
+# Biriken mesajları veritabanına toplu yazar.
 def flush(conn, consumer, rows):
     if not rows:
         return
+    # 1) Önce PostgreSQL'e yaz ve kaydı tamamla (commit).
     with conn.cursor() as cur:
         execute_values(cur, INSERT_SQL, rows)
     conn.commit()
+    # 2) Sonra okunan konumu (offset) Kafka'ya bildir. Bu sıra sayesinde veri kaybolmaz.
     consumer.commit(asynchronous=False)
 
 
 def main() -> int:
     conn = connect_db()
+    # Kafka tüketicisi: Spark'tan ayrı bir consumer group; aynı topic'i bağımsız okur.
     consumer = Consumer({
         "bootstrap.servers": BOOTSTRAP,
         "group.id": GROUP,
+        # earliest: topic'in başından oku. Otomatik offset bildirimi kapalı, elle yapılıyor.
         "auto.offset.reset": "earliest",
         "enable.auto.commit": False,
     })
+    # Topic'e abone ol.
     consumer.subscribe([TOPIC], on_assign=lambda c, p: log.info("assigned partitions %s", [x.partition for x in p]))
 
     rows, total, last_flush = [], 0, time.time()

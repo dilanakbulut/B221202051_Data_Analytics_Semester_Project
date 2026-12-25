@@ -73,6 +73,8 @@ _internet = "CASE WHEN InternetService <> 'No' THEN 1 ELSE 0 END"
 #  * avg_monthly_spend: lifetime spend / months; close to MonthlyCharges unless the
 #    price changed.
 #  * charge_increase: current monthly price minus historical average (price rise).
+# Temizlik ve yeni özellikler (SQL): boş TotalCharges yerine tenure * MonthlyCharges kullanılır;
+# ayrıca hizmet sayısı, aylık ortalama harcama ve ücret artışı sütunları üretilir.
 CLEAN_SQL = f"""
 SELECT *,
        COALESCE(try_cast(trim(TotalCharges) AS DOUBLE), tenure * MonthlyCharges) AS total_charges_num,
@@ -84,6 +86,7 @@ SELECT *,
 FROM __THIS__
 """
 
+# Modele girecek sayısal sütunlar.
 NUMERIC_IN = ["SeniorCitizen", "tenure", "MonthlyCharges", "total_charges_num",
               "num_services", "avg_monthly_spend", "charge_increase"]
 NUMERIC_OUT = [f"{c}_imp" for c in NUMERIC_IN]
@@ -93,18 +96,23 @@ ENCODED = [f"{c}_ohe" for c in CATEGORICAL]
 
 def preprocessing_stages():
     """Return the list of feature stages (everything before the classifier)."""
+    # Adım 1 - temizlik ve yeni özellikler (yukarıdaki SQL).
     clean = SQLTransformer(statement=CLEAN_SQL)
+    # Adım 2 - eksik sayısal değerleri medyan ile doldur.
     # Step 2 - median imputation for any numeric value that is still missing
     # (protects the stream against malformed records).
     imputer = Imputer(strategy="median", inputCols=NUMERIC_IN, outputCols=NUMERIC_OUT)
+    # Adım 3 - kategorileri önce numaraya, sonra 0/1 sütunlarına çevir (one-hot).
     # Step 3 - categories -> indices -> one-hot vectors. "keep" maps unseen or
     # missing categories to an extra bucket instead of failing the stream.
     indexer = StringIndexer(inputCols=CATEGORICAL, outputCols=INDEXED, handleInvalid="keep")
     encoder = OneHotEncoder(inputCols=INDEXED, outputCols=ENCODED, handleInvalid="keep")
+    # Adım 4 - tüm sütunları tek vektörde birleştir ve ölçekle.
     # Step 4 - one feature vector, then standardisation.
     assembler = VectorAssembler(inputCols=NUMERIC_OUT + ENCODED, outputCol="raw_features",
                                 handleInvalid="keep")
     scaler = StandardScaler(inputCol="raw_features", outputCol="features", withMean=True, withStd=True)
+    # Adımlar bu sırayla çalışır.
     return [clean, imputer, indexer, encoder, assembler, scaler]
 
 

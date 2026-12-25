@@ -105,17 +105,23 @@ def main() -> int:
     log.info("sending %s to topic %s at %.1f msg/s (loop=%s)", CSV_PATH, TOPIC, RATE, LOOP)
 
     while running:
+        # stream.csv dosyasını satır satır oku.
         with open(CSV_PATH, newline="", encoding="utf-8") as fh:
             for row in csv.DictReader(fh):
+                # Durdurma sinyali geldiyse ya da mesaj sınırına ulaşıldıysa çık.
                 if not running or (MAX_MESSAGES and event_id >= MAX_MESSAGES):
                     break
                 started = time.time()
                 event_id += 1
+                # Satırı mesaja çevir: olay numarası ve gönderim zamanı eklenir.
                 rec = to_record(row, event_id)
+                # Mesajı Kafka'ya gönder. Anahtar customerID: aynı müşteri hep aynı partition'a gider.
                 producer.produce(TOPIC, key=rec["customerID"], value=json.dumps(rec), on_delivery=on_delivery)
+                # Teslim bildirimlerini (on_delivery) işle.
                 producer.poll(0)
                 if event_id % 50 == 0:
                     log.info("sent %d messages (acked %d, failed %d)", event_id, delivered["ok"], delivered["err"])
+                # Hızı sabit tut: saniyede RATE mesaj olacak kadar bekle.
                 sleep_for = interval - (time.time() - started)
                 if sleep_for > 0:
                     time.sleep(sleep_for)

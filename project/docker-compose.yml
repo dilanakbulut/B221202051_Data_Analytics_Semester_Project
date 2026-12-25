@@ -16,12 +16,15 @@ x-kafka-common: &kafka-common
 
 x-kafka-env: &kafka-env
   CLUSTER_ID: "Y2h1cm4tc3RyZWFtaW5nMQ"
+  # Kafka ortak ayarları: her düğüm hem broker hem controller (KRaft, ZooKeeper yok).
   KAFKA_PROCESS_ROLES: "broker,controller"          # combined mode: each node is broker + KRaft controller
+  # Üç controller oy kullanır; çoğunluk için ikisi yeterlidir.
   KAFKA_CONTROLLER_QUORUM_VOTERS: "1@kafka1:9093,2@kafka2:9093,3@kafka3:9093"
   KAFKA_CONTROLLER_LISTENER_NAMES: "CONTROLLER"
   KAFKA_INTER_BROKER_LISTENER_NAME: "INTERNAL"
   KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: "CONTROLLER:PLAINTEXT,INTERNAL:PLAINTEXT,EXTERNAL:PLAINTEXT"
   KAFKA_LOG_DIRS: "/var/lib/kafka/data"
+  # Varsayılan: 3 partition, her partition için 2 kopya.
   KAFKA_NUM_PARTITIONS: 3
   KAFKA_DEFAULT_REPLICATION_FACTOR: 2
   KAFKA_MIN_INSYNC_REPLICAS: 1
@@ -78,9 +81,11 @@ services:
     command:
       - |
         B=kafka1:19092,kafka2:19092,kafka3:19092
+        # Topic oluştur: 3 partition, 2 kopya, mesajlar 7 gün saklanır.
         /opt/kafka/bin/kafka-topics.sh --bootstrap-server $$B --create --if-not-exists \
           --topic telco-events --partitions 3 --replication-factor 2 \
           --config retention.ms=604800000 --config min.insync.replicas=1
+        # Oluşan topic'in durumunu yazdır.
         /opt/kafka/bin/kafka-topics.sh --bootstrap-server $$B --describe --topic telco-events
     restart: "no"
 
@@ -127,15 +132,18 @@ services:
 
   # ------------------------------------------------------------------ streaming
   # Consumer group A: Spark Structured Streaming + saved MLlib pipeline.
+  # Spark Structured Streaming: Kafka'dan okur, modelle tahmin yapar, PostgreSQL'e yazar.
   spark-streaming:
     build: {context: ., dockerfile: spark/Dockerfile}
     image: churn-spark:latest
+    # Başlamadan önce: model eğitilmiş, topic oluşturulmuş ve veritabanı hazır olmalı.
     depends_on:
       trainer: {condition: service_completed_successfully}
       kafka-init: {condition: service_completed_successfully}
       postgres: {condition: service_healthy}
     command: ["spark-submit", "--driver-memory", "2g", "/app/stream_predict.py"]
     environment:
+      # Her 5 saniyede bir mikro-batch işlenir.
       TRIGGER: "5 seconds"
       MAX_OFFSETS_PER_TRIGGER: "500"
     ports: ["${SPARK_UI_PORT:-4040}:4040"]
@@ -163,8 +171,10 @@ services:
       spark-streaming: {condition: service_started}
     command: ["python", "producer/producer.py"]
     environment:
+      # RATE: saniyedeki mesaj sayısı. LOOP false: dosya bitince gönderim durur.
       RATE: "${RATE:-2}"
       LOOP: "${LOOP:-false}"
+    # CSV dosyaları container'a salt okunur bağlanır.
     volumes: ["./data:/data:ro"]
     restart: "no"
 

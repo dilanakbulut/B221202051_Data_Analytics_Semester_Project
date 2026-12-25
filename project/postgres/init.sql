@@ -1,5 +1,6 @@
 -- Results store for the streaming system (executed once when the container is created).
 
+-- Arşiv tablosu: Kafka'dan gelen her ham mesaj olduğu gibi saklanır.
 -- Group B: every raw event exactly as it arrived from Kafka.
 CREATE TABLE IF NOT EXISTS raw_events (
     kafka_partition INT         NOT NULL,
@@ -10,11 +11,14 @@ CREATE TABLE IF NOT EXISTS raw_events (
     event_time      TIMESTAMPTZ,
     payload         JSONB       NOT NULL,
     archived_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
+    -- Aynı partition + offset ikinci kez yazılamaz (tekrarı önler).
     PRIMARY KEY (kafka_partition, kafka_offset)
 );
 
+-- Tahmin tablosu: Spark'ın işlediği her olay için bir satır.
 -- Group A: one row per scored event, written by Spark foreachBatch.
 CREATE TABLE IF NOT EXISTS predictions (
+    -- Kafka'daki konum: kaydın hangi mesajdan geldiğini gösterir.
     kafka_partition  INT         NOT NULL,
     kafka_offset     BIGINT      NOT NULL,
     kafka_ts         TIMESTAMPTZ,

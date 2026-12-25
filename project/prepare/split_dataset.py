@@ -23,17 +23,22 @@ def main() -> int:
         print(f"[prepare] split already exists: {history_path}, {stream_path} (set FORCE=1 to redo)")
         return 0
 
+    # Veri setinin tamamını oku (TotalCharges boş olabildiği için metin olarak okunur).
     df = pd.read_csv(SRC, dtype={"TotalCharges": str})
     print(f"[prepare] loaded {len(df)} rows x {df.shape[1]} columns from {SRC}")
 
+    # Akış verisi: her sınıftan (Churn Yes/No) aynı oranda örnek al; iptal oranı korunur.
     # Stratified sampling: take the same fraction from each class.
     stream = df.groupby("Churn", group_keys=False).sample(frac=STREAM_FRACTION, random_state=SEED)
+    # Akışa ayrılmayan müşteriler geçmiş veri (eğitim + test) olur.
     history = df.drop(stream.index)
 
+    # Akış kayıtlarını karıştır: iptal edenler ve etmeyenler karışık sırayla gelsin.
     # Shuffle the stream so churners and non-churners arrive interleaved.
     stream = stream.sample(frac=1.0, random_state=SEED).reset_index(drop=True)
     history = history.reset_index(drop=True)
 
+    # İki dosyayı yaz: history.csv model eğitimi için, stream.csv Kafka'ya gönderilecek.
     history.to_csv(history_path, index=False)
     stream.to_csv(stream_path, index=False)
 
