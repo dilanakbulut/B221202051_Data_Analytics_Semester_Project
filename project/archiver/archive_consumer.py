@@ -36,6 +36,10 @@ def stop(*_):
 signal.signal(signal.SIGTERM, stop)
 signal.signal(signal.SIGINT, stop)
 
+# ======================================================================
+# >>> HAM MESAJ HANGİ SQL İLE YAZILIYOR?
+# >>> INSERT raw_events ... ON CONFLICT DO NOTHING.
+# ======================================================================
 INSERT_SQL = """
 INSERT INTO raw_events (kafka_partition, kafka_offset, kafka_ts, customer_id, event_id, event_time, payload)
 VALUES %s
@@ -59,10 +63,18 @@ def connect_db():
 def flush(conn, consumer, rows):
     if not rows:
         return
+    # ======================================================================
+    # >>> VERİTABANINA NEREDE YAZILIYOR?
+    # >>> Önce PostgreSQL'e yazılır ve commit edilir.
+    # ======================================================================
     # 1) Önce PostgreSQL'e yaz ve kaydı tamamla (commit).
     with conn.cursor() as cur:
         execute_values(cur, INSERT_SQL, rows)
     conn.commit()
+    # ======================================================================
+    # >>> OFFSET NEREDE BİLDİRİLİYOR?
+    # >>> Yazma bittikten sonra Kafka'ya commit.
+    # ======================================================================
     # 2) Sonra okunan konumu (offset) Kafka'ya bildir. Bu sıra sayesinde veri kaybolmaz.
     consumer.commit(asynchronous=False)
 
@@ -70,6 +82,10 @@ def flush(conn, consumer, rows):
 def main() -> int:
     conn = connect_db()
     # Kafka tüketicisi: Spark'tan ayrı bir consumer group; aynı topic'i bağımsız okur.
+    # ======================================================================
+    # >>> TÜKETİCİ NEREDE TANIMLANIYOR?
+    # >>> Ayrı consumer group: telco-archive.
+    # ======================================================================
     consumer = Consumer({
         "bootstrap.servers": BOOTSTRAP,
         "group.id": GROUP,
@@ -78,10 +94,18 @@ def main() -> int:
         "enable.auto.commit": False,
     })
     # Topic'e abone ol.
+    # ======================================================================
+    # >>> TOPİC'E NEREDE ABONE OLUYOR?
+    # >>> subscribe satırı.
+    # ======================================================================
     consumer.subscribe([TOPIC], on_assign=lambda c, p: log.info("assigned partitions %s", [x.partition for x in p]))
 
     rows, total, last_flush = [], 0, time.time()
     while running:
+        # ======================================================================
+        # >>> KAFKA'DAN NEREDE OKUYOR?
+        # >>> poll satırı.
+        # ======================================================================
         msg = consumer.poll(1.0)
         if msg is not None:
             if msg.error():

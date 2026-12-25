@@ -56,6 +56,10 @@ TF = "$__timeFilter(event_time)"
 panels = [
     # ---------------------------------------------------------------- satır 1: KPI'lar
     # Üst satırdaki sayaçlar. Her biri predictions tablosuna bir SQL sorgusu atar.
+    # ======================================================================
+    # >>> ÜSTTEKİ SAYAÇLAR NEREDE?
+    # >>> Her sayaç predictions tablosuna bir SQL sorgusu.
+    # ======================================================================
     stat("Events / min", (0, 0, 4, 4),
          "SELECT count(*) AS value FROM predictions WHERE event_time > now() - interval '1 minute'",
          color="blue", desc="Events scored by Spark during the last 60 seconds."),
@@ -102,6 +106,10 @@ panels = [
                                      {"id": "custom.showPoints", "value": "always"}]}]),
     # Tablo: modelin test sonuçlarını canlı akıştaki sonuçlarla yan yana gösterir.
     # TP = doğru uyarı, FP = yanlış uyarı, FN = kaçırılan iptal.
+    # ======================================================================
+    # >>> TEST VE CANLI SONUÇ KARŞILAŞTIRMASI NEREDE?
+    # >>> Model quality tablosu.
+    # ======================================================================
     panel("table", "Model quality: offline test set vs. live stream", (16, 4, 8, 8),
           [target(f"""
 WITH live AS (
@@ -199,6 +207,10 @@ UNION ALL SELECT 'AUC-ROC', best.auc, NULL FROM best, live
 
     # ---------------------------------------------------------------- satır 5
     # Tablo: modelin 'iptal eder' dediği son 20 müşteri.
+    # ======================================================================
+    # >>> SON UYARILAR LİSTESİ NEREDE?
+    # >>> Latest churn alerts tablosu.
+    # ======================================================================
     panel("table", "Latest churn alerts", (0, 27, 15, 9),
           [target(f"""SELECT event_time AS "time", customer_id AS "customer", tenure AS "tenure",
                             contract, monthly_charges AS "monthly charge",
@@ -247,6 +259,10 @@ dashboard = {
     "editable": True,
     "graphTooltip": 1,
     # Dashboard 5 saniyede bir yenilenir ve son 15 dakikayı gösterir.
+    # ======================================================================
+    # >>> DASHBOARD NE SIKLIKLA YENİLENİYOR?
+    # >>> 5 saniyede bir; son 15 dakikayı gösterir.
+    # ======================================================================
     "refresh": "5s",
     "time": {"from": "now-15m", "to": "now"},
     "timepicker": {"refresh_intervals": ["5s", "10s", "30s", "1m"]},

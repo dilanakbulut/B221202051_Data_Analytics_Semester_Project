@@ -41,6 +41,10 @@ OUT_COLS = ["kafka_partition", "kafka_offset", "kafka_ts", "event_id", "event_ti
             "probability", "prediction", "churn_actual", "risk_band"]
 
 # Tahminleri yazan SQL. Aynı (partition, offset) tekrar gelirse ikinci kez yazılmaz.
+# ======================================================================
+# >>> TAHMİN HANGİ SQL İLE YAZILIYOR?
+# >>> INSERT predictions ... ON CONFLICT DO NOTHING.
+# ======================================================================
 INSERT_PRED = f"""
 INSERT INTO predictions (batch_id, processed_at, latency_ms, {', '.join(OUT_COLS)})
 VALUES %s
@@ -73,6 +77,10 @@ def publish_model_metrics():
     return summary["best_model"]
 
 
+# ======================================================================
+# >>> SPARK'IN HIZ BİLGİSİ NEREDE KAYDEDİLİYOR?
+# >>> Listener, stream_progress tablosuna yazar.
+# ======================================================================
 class ProgressToPostgres(StreamingQueryListener):
     """Spark'ın kendi ilerleme raporunu (giriş hızı, işleme hızı, süreler) batch bazında saklar."""
 
@@ -107,6 +115,10 @@ class ProgressToPostgres(StreamingQueryListener):
         print(f"[stream] query terminated: {event.exception}", flush=True)
 
 
+# ======================================================================
+# >>> SONUÇLAR VERİTABANINA NEREDE YAZILIYOR?
+# >>> write_batch: her batch predictions tablosuna yazılır.
+# ======================================================================
 def write_batch(batch_df, batch_id):
     batch_df.persist()
     rows = batch_df.select(*OUT_COLS).collect()
@@ -150,11 +162,19 @@ def main() -> int:
     spark = spark_session("churn-streaming", ui=True)
     best = publish_model_metrics()
     # Eğitimde kaydedilen modeli (ön işleme + sınıflandırıcı) yükle.
+    # ======================================================================
+    # >>> MODEL NEREDE YÜKLENİYOR?
+    # >>> Kaydedilen model okunur.
+    # ======================================================================
     model = PipelineModel.load(MODEL_PATH)
     print(f"[stream] loaded {best} pipeline ({len(model.stages)} stages) from {MODEL_PATH}", flush=True)
     spark.streams.addListener(ProgressToPostgres())
 
     # Kafka'dan canlı veri oku (streaming kaynağı).
+    # ======================================================================
+    # >>> SPARK KAFKA'DAN NEREDE OKUYOR?
+    # >>> readStream: akışın girişi.
+    # ======================================================================
     raw = (spark.readStream.format("kafka")
            .option("kafka.bootstrap.servers", BOOTSTRAP)
            .option("subscribe", TOPIC)
@@ -167,6 +187,10 @@ def main() -> int:
 
     # Mesajın JSON içeriğini sütunlara ayır; partition ve offset bilgisini de sakla.
     # Kafka meta verisi izlenebilirlik için tutulur.
+    # ======================================================================
+    # >>> JSON NEREDE SÜTUNLARA AYRILIYOR?
+    # >>> from_json.
+    # ======================================================================
     events = (raw.select(F.col("partition").alias("kafka_partition"),
                          F.col("offset").alias("kafka_offset"),
                          F.col("timestamp").alias("kafka_ts"),
@@ -176,6 +200,10 @@ def main() -> int:
               .filter(F.col("customerID").isNotNull()))
 
     # TAHMİN: model her olay için iptal olasılığını ve sınıfını hesaplar.
+    # ======================================================================
+    # >>> TAHMİN NEREDE YAPILIYOR?
+    # >>> model.transform: olasılık ve sınıf üretir.
+    # ======================================================================
     scored = model.transform(events)
 
     # Veritabanına yazılacak sütunları seç.
@@ -192,10 +220,18 @@ def main() -> int:
         # Gerçek sonuç: yalnızca tahmini kontrol etmek için saklanır, modele girmez.
         F.when(F.col("churn_label") == "Yes", 1).when(F.col("churn_label") == "No", 0).alias("churn_actual"),
     # Risk grubu: HIGH_RISK ve üzeri yüksek, 0,40 ve üzeri orta, altı düşük.
+    # ======================================================================
+    # >>> RİSK GRUBU NEREDE BELİRLENİYOR?
+    # >>> 0,70 ve üzeri yüksek, 0,40 ve üzeri orta, altı düşük.
+    # ======================================================================
     ).withColumn("risk_band", F.when(F.col("probability") >= HIGH_RISK, "high")
                                .when(F.col("probability") >= 0.4, "medium").otherwise("low"))
 
     # Akışı başlat.
+    # ======================================================================
+    # >>> AKIŞ NEREDE BAŞLATILIYOR?
+    # >>> writeStream: foreachBatch, checkpoint, trigger, start.
+    # ======================================================================
     query = (out.writeStream.queryName("churn_predictions")
              # Her mikro-batch write_batch fonksiyonuna gönderilir (PostgreSQL'e yazar).
              .foreachBatch(write_batch)

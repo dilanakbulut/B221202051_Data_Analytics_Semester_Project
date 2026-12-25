@@ -51,6 +51,10 @@ _BASE_FIELDS = [
 ]
 
 # CSV dosyalarının şeması (history.csv / stream.csv).
+# ======================================================================
+# >>> VERİNİN ŞEMASI NEREDE?
+# >>> CSV ve Kafka mesajı için sütun tanımları.
+# ======================================================================
 CSV_SCHEMA = StructType(_BASE_FIELDS + [StructField("Churn", StringType())])
 
 # Producer'ın yazdığı JSON mesajlarının şeması.
@@ -75,6 +79,10 @@ _internet = "CASE WHEN InternetService <> 'No' THEN 1 ELSE 0 END"
 #  * charge_increase: güncel aylık ücret eksi geçmiş ortalama (fiyat artışı).
 # Temizlik ve yeni özellikler (SQL): boş TotalCharges yerine tenure * MonthlyCharges kullanılır;
 # ayrıca hizmet sayısı, aylık ortalama harcama ve ücret artışı sütunları üretilir.
+# ======================================================================
+# >>> TEMİZLİK NEREDE YAPILIYOR?
+# >>> SQL: boş TotalCharges doldurulur, 4 yeni sütun üretilir.
+# ======================================================================
 CLEAN_SQL = f"""
 SELECT *,
        COALESCE(try_cast(trim(TotalCharges) AS DOUBLE), tenure * MonthlyCharges) AS total_charges_num,
@@ -94,6 +102,10 @@ INDEXED = [f"{c}_idx" for c in CATEGORICAL]
 ENCODED = [f"{c}_ohe" for c in CATEGORICAL]
 
 
+# ======================================================================
+# >>> ÖN İŞLEME ADIMLARI NEREDE?
+# >>> Temizle, doldur, kategoriyi sayıya çevir, birleştir, ölçekle.
+# ======================================================================
 def preprocessing_stages():
     """Özellik aşamalarının listesini döndürür (sınıflandırıcıdan önceki her şey)."""
     # Adım 1 - temizlik ve yeni özellikler (yukarıdaki SQL).
@@ -120,6 +132,10 @@ def build_pipeline(classifier):
     return Pipeline(stages=preprocessing_stages() + [classifier])
 
 
+# ======================================================================
+# >>> SPARK OTURUMU NEREDE AÇILIYOR?
+# >>> spark_session fonksiyonu.
+# ======================================================================
 def spark_session(app_name: str, ui: bool = False) -> SparkSession:
     builder = (SparkSession.builder.appName(app_name)
                .master("local[*]")

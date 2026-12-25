@@ -24,11 +24,19 @@ def main() -> int:
         return 0
 
     # Veri setinin tamamını oku (TotalCharges boş olabildiği için metin olarak okunur).
+    # ======================================================================
+    # >>> VERİ SETİ NEREDE OKUNUYOR?
+    # >>> 7.043 satırlık CSV okunur.
+    # ======================================================================
     df = pd.read_csv(SRC, dtype={"TotalCharges": str})
     print(f"[prepare] loaded {len(df)} rows x {df.shape[1]} columns from {SRC}")
 
     # Akış verisi: her sınıftan (Churn Yes/No) aynı oranda örnek al; iptal oranı korunur.
     # Buna katmanlı örnekleme (stratified sampling) denir.
+    # ======================================================================
+    # >>> AKIŞ VERİSİ NASIL SEÇİLİYOR?
+    # >>> Her sınıftan %20; iptal oranı korunur (stratified).
+    # ======================================================================
     stream = df.groupby("Churn", group_keys=False).sample(frac=STREAM_FRACTION, random_state=SEED)
     # Akışa ayrılmayan müşteriler geçmiş veri (eğitim + test) olur.
     history = df.drop(stream.index)
@@ -39,6 +47,10 @@ def main() -> int:
     history = history.reset_index(drop=True)
 
     # İki dosyayı yaz: history.csv model eğitimi için, stream.csv Kafka'ya gönderilecek.
+    # ======================================================================
+    # >>> HANGİ DOSYALAR YAZILIYOR?
+    # >>> history.csv (eğitim) ve stream.csv (akış).
+    # ======================================================================
     history.to_csv(history_path, index=False)
     stream.to_csv(stream_path, index=False)
 

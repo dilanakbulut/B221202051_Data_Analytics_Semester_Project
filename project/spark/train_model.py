@@ -41,6 +41,10 @@ MODEL_PATH = os.path.join(MODEL_DIR, "churn_pipeline")
 SEED = 42
 
 
+# ======================================================================
+# >>> SINIF AĞIRLIKLARI NEREDE?
+# >>> Az olan iptal sınıfına daha fazla ağırlık verilir.
+# ======================================================================
 def class_weights(df):
     """Dengeli ağırlıklar: w_c = N / (2 * N_c); böylece iki sınıfın toplam ağırlığı eşit olur."""
     counts = {r["label"]: r["count"] for r in df.groupBy("label").count().collect()}
@@ -50,6 +54,10 @@ def class_weights(df):
 
 
 # Bir modelin tahminlerinden test metriklerini hesaplar.
+# ======================================================================
+# >>> MODEL BAŞARISI NEREDE ÖLÇÜLÜYOR?
+# >>> AUC, accuracy, precision, recall, F1, karışıklık matrisi.
+# ======================================================================
 def evaluate(pred):
     # AUC-ROC ve PR-AUC: modelin iptal edenleri ayırt etme gücü.
     auc = BinaryClassificationEvaluator(metricName="areaUnderROC").evaluate(pred)
@@ -89,10 +97,18 @@ def main() -> int:
 
     spark = spark_session("churn-train")
     # Geçmiş veriyi (history.csv) oku.
+    # ======================================================================
+    # >>> EĞİTİM VERİSİ NEREDE OKUNUYOR?
+    # >>> history.csv okunur.
+    # ======================================================================
     raw = spark.read.csv(DATA, header=True, schema=CSV_SCHEMA)
     # Churn sütununu sayısal etikete çevir: Yes = 1, No = 0.
     data = raw.withColumn("label", F.when(F.col("Churn") == "Yes", 1.0).otherwise(0.0))
     # Geçmiş veriyi %80 eğitim, %20 test olarak böl.
+    # ======================================================================
+    # >>> EĞİTİM VE TEST NEREDE AYRILIYOR?
+    # >>> %80 eğitim, %20 test.
+    # ======================================================================
     train, test = data.randomSplit([0.8, 0.2], seed=SEED)
     # Sınıf ağırlıkları: az sayıdaki iptal örneğine eğitimde daha fazla önem ver.
     train, weights = class_weights(train)
@@ -101,6 +117,10 @@ def main() -> int:
     print(f"[train] history rows={data.count()} train={n_train} test={n_test} class weights={weights}")
 
     # Karşılaştırılacak üç model ve her biri için denenecek ayarlar (grid).
+    # ======================================================================
+    # >>> HANGİ MODELLER DENENİYOR?
+    # >>> Logistic Regression, Random Forest, GBT.
+    # ======================================================================
     candidates = {
         # 1) Lojistik regresyon: iptal olasılığını hesaplar.
         "LogisticRegression": (
@@ -124,6 +144,10 @@ def main() -> int:
 
     # 02 Ön işleme: özellik aşamaları bir kez öğrenilir ve özellik vektörleri önbelleğe alınır.
     # Ön işleme adımlarını yalnızca eğitim verisinden öğren (fit).
+    # ======================================================================
+    # >>> ÖN İŞLEME NEREDE ÖĞRENİLİYOR?
+    # >>> fit yalnızca eğitim verisiyle yapılır.
+    # ======================================================================
     prep = Pipeline(stages=preprocessing_stages()).fit(train)
     cols = ["features", "label", "class_weight"]
     # Aynı dönüşümü eğitim ve test verisine uygula (transform).
@@ -135,6 +159,10 @@ def main() -> int:
     evaluator = BinaryClassificationEvaluator(metricName="areaUnderROC")
     results, fitted = {}, {}
     os.makedirs(MODEL_DIR, exist_ok=True)
+    # ======================================================================
+    # >>> EĞİTİM NEREDE OLUYOR?
+    # >>> 3 katlı çapraz doğrulama; cv.fit satırı eğitir.
+    # ======================================================================
     # Her modeli sırayla eğit ve test et.
     for name, (clf, grid_fn) in candidates.items():
         t0 = time.time()
@@ -165,6 +193,10 @@ def main() -> int:
             w.writerows((r["label"], r["probability"]) for r in scores)
 
     # En iyi model: çapraz doğrulama AUC puanı en yüksek olan (test puanı değil).
+    # ======================================================================
+    # >>> EN İYİ MODEL NEREDE SEÇİLİYOR?
+    # >>> Çapraz doğrulama AUC puanı en yüksek olan.
+    # ======================================================================
     best_name = max(results, key=lambda k: results[k]["cv_auc"])
     best_model = fitted[best_name]
     print(f"[train] best model by cross-validated AUC: {best_name}")
@@ -183,6 +215,10 @@ def main() -> int:
     if os.path.exists(MODEL_PATH):
         shutil.rmtree(MODEL_PATH)
     # Seçilen modeli ön işleme adımlarıyla birlikte diske kaydet; akışta bu yüklenir.
+    # ======================================================================
+    # >>> MODEL NEREDE KAYDEDİLİYOR?
+    # >>> models/churn_pipeline klasörüne.
+    # ======================================================================
     best_model.write().overwrite().save(MODEL_PATH)
 
     summary = {

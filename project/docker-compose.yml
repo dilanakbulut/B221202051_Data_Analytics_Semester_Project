@@ -14,6 +14,10 @@ x-kafka-common: &kafka-common
     retries: 15
     start_period: 20s
 
+# ======================================================================
+# >>> KAFKA'NIN ORTAK AYARLARI NEREDE?
+# >>> KRaft modu: her düğüm broker + controller.
+# ======================================================================
 x-kafka-env: &kafka-env
   CLUSTER_ID: "Y2h1cm4tc3RyZWFtaW5nMQ"
   # Kafka ortak ayarları: her düğüm hem broker hem controller (KRaft, ZooKeeper yok).
@@ -37,6 +41,10 @@ x-kafka-env: &kafka-env
 
 services:
   # ------------------------------------------------------------------ Kafka kümesi
+  # ======================================================================
+  # >>> KAFKA NEREDE TANIMLANIYOR?
+  # >>> 3 broker: kafka1, kafka2, kafka3.
+  # ======================================================================
   kafka1:
     <<: *kafka-common
     hostname: kafka1
@@ -71,6 +79,10 @@ services:
     volumes: ["kafka3-data:/var/lib/kafka/data"]
 
   # Topic'i oluşturur: 3 partition, replication factor 2 (tek seferlik iş).
+  # ======================================================================
+  # >>> TOPİC NEREDE OLUŞTURULUYOR?
+  # >>> telco-events: 3 partition, 2 kopya.
+  # ======================================================================
   kafka-init:
     image: apache/kafka:4.1.0
     depends_on:
@@ -90,6 +102,10 @@ services:
     restart: "no"
 
   # ------------------------------------------------------------------ depolama
+  # ======================================================================
+  # >>> VERİTABANI NEREDE TANIMLANIYOR?
+  # >>> PostgreSQL servisi.
+  # ======================================================================
   postgres:
     image: postgres:16-alpine
     restart: unless-stopped
@@ -109,6 +125,10 @@ services:
 
   # ------------------------------------------------------------------ toplu işler
   # 1) Kaggle CSV dosyasının history (%80) ve stream (%20) olarak katmanlı ayrımı.
+  # ======================================================================
+  # >>> VERİYİ AYIRAN İŞ NEREDE?
+  # >>> prepare servisi split_dataset.py çalıştırır.
+  # ======================================================================
   prepare:
     build: {context: ., dockerfile: docker/python-apps.Dockerfile}
     image: churn-python-apps:latest
@@ -117,6 +137,10 @@ services:
     restart: "no"
 
   # 2) MLlib pipeline'larının çevrimdışı eğitimi; en iyisini ./models klasörüne kaydeder.
+  # ======================================================================
+  # >>> EĞİTİMİ BAŞLATAN SERVİS NEREDE?
+  # >>> trainer servisi train_model.py çalıştırır.
+  # ======================================================================
   trainer:
     build: {context: ., dockerfile: spark/Dockerfile}
     image: churn-spark:latest
@@ -133,9 +157,17 @@ services:
   # ------------------------------------------------------------------ akış
   # Tüketici grubu A: Spark Structured Streaming + kaydedilmiş MLlib pipeline'ı.
   # Spark Structured Streaming: Kafka'dan okur, modelle tahmin yapar, PostgreSQL'e yazar.
+  # ======================================================================
+  # >>> SPARK NEREDE TANIMLANIYOR?
+  # >>> spark-streaming servisi stream_predict.py çalıştırır.
+  # ======================================================================
   spark-streaming:
     build: {context: ., dockerfile: spark/Dockerfile}
     image: churn-spark:latest
+    # ======================================================================
+    # >>> SPARK NEYİ BEKLEYİP BAŞLIYOR?
+    # >>> Eğitim bitmiş, topic oluşmuş, veritabanı hazır olmalı.
+    # ======================================================================
     # Başlamadan önce: model eğitilmiş, topic oluşturulmuş ve veritabanı hazır olmalı.
     depends_on:
       trainer: {condition: service_completed_successfully}
@@ -144,6 +176,10 @@ services:
     command: ["spark-submit", "--driver-memory", "2g", "/app/stream_predict.py"]
     environment:
       # Her 5 saniyede bir mikro-batch işlenir.
+      # ======================================================================
+      # >>> KAÇ SANİYEDE BİR İŞLENİYOR?
+      # >>> 5 saniyede bir, en fazla 500 mesaj.
+      # ======================================================================
       TRIGGER: "5 seconds"
       MAX_OFFSETS_PER_TRIGGER: "500"
     ports: ["${SPARK_UI_PORT:-4040}:4040"]
@@ -153,6 +189,10 @@ services:
     restart: on-failure
 
   # Tüketici grubu B: ham olayları arşivler.
+  # ======================================================================
+  # >>> ARŞİVLEYİCİ SERVİSİ NEREDE?
+  # >>> archiver servisi.
+  # ======================================================================
   archiver:
     image: churn-python-apps:latest
     depends_on:
@@ -163,6 +203,10 @@ services:
     restart: unless-stopped
 
   # data/stream.csv dosyasını yeniden gönderir: satır başına bir JSON mesajı, saniyede RATE mesaj.
+  # ======================================================================
+  # >>> PRODUCER SERVİSİ NEREDE?
+  # >>> producer servisi; RATE = saniyede 2 mesaj.
+  # ======================================================================
   producer:
     image: churn-python-apps:latest
     depends_on:
@@ -179,6 +223,10 @@ services:
     restart: "no"
 
   # ------------------------------------------------------------------ dashboard
+  # ======================================================================
+  # >>> GRAFANA NEREDE TANIMLANIYOR?
+  # >>> grafana servisi, port 3000.
+  # ======================================================================
   grafana:
     image: grafana/grafana-oss:12.4.3
     restart: unless-stopped

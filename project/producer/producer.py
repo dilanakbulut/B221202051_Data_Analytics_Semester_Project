@@ -24,6 +24,10 @@ from confluent_kafka import KafkaException, Producer
 from confluent_kafka.admin import AdminClient
 
 BOOTSTRAP = os.environ.get("KAFKA_BOOTSTRAP", "kafka1:19092,kafka2:19092,kafka3:19092")
+# ======================================================================
+# >>> HANGİ TOPİC'E, HANGİ DOSYADAN, HANGİ HIZLA GÖNDERİYOR?
+# >>> telco-events, stream.csv, saniyede 2 mesaj.
+# ======================================================================
 TOPIC = os.environ.get("KAFKA_TOPIC", "telco-events")
 CSV_PATH = os.environ.get("STREAM_CSV", "/data/stream.csv")
 RATE = float(os.environ.get("RATE", "2"))          # saniyedeki mesaj sayısı
@@ -63,6 +67,10 @@ def wait_for_topic(timeout_s: int = 120) -> None:
     raise SystemExit(f"topic {TOPIC} not available after {timeout_s}s")
 
 
+# ======================================================================
+# >>> MESAJIN İÇERİĞİ NEREDE HAZIRLANIYOR?
+# >>> CSV satırı JSON kaydına çevrilir; event_id ve event_time eklenir.
+# ======================================================================
 def to_record(row: dict, event_id: int) -> dict:
     rec = {}
     for key, value in row.items():
@@ -83,6 +91,10 @@ def to_record(row: dict, event_id: int) -> dict:
 
 def main() -> int:
     wait_for_topic()
+    # ======================================================================
+    # >>> PRODUCER AYARLARI NEREDE?
+    # >>> acks=all ve idempotence: mesaj kaybolmaz, çift gitmez.
+    # ======================================================================
     producer = Producer({
         "bootstrap.servers": BOOTSTRAP,
         "acks": "all",                 # tüm eşzamanlı (in-sync) kopyaların onayını bekle
@@ -93,6 +105,10 @@ def main() -> int:
 
     delivered = {"ok": 0, "err": 0}
 
+    # ======================================================================
+    # >>> MESAJIN ULAŞTIĞI NASIL ANLAŞILIYOR?
+    # >>> Kafka onay verince on_delivery çalışır ve sayar.
+    # ======================================================================
     def on_delivery(err, msg):
         if err is not None:
             delivered["err"] += 1
@@ -105,6 +121,10 @@ def main() -> int:
     log.info("sending %s to topic %s at %.1f msg/s (loop=%s)", CSV_PATH, TOPIC, RATE, LOOP)
 
     while running:
+        # ======================================================================
+        # >>> CSV DOSYASI NEREDE OKUNUYOR?
+        # >>> stream.csv satır satır okunur.
+        # ======================================================================
         # stream.csv dosyasını satır satır oku.
         with open(CSV_PATH, newline="", encoding="utf-8") as fh:
             for row in csv.DictReader(fh):
@@ -116,10 +136,18 @@ def main() -> int:
                 # Satırı mesaja çevir: olay numarası ve gönderim zamanı eklenir.
                 rec = to_record(row, event_id)
                 # Mesajı Kafka'ya gönder. Anahtar customerID: aynı müşteri hep aynı partition'a gider.
+                # ======================================================================
+                # >>> VERİ KAFKA'YA NEREDE GÖNDERİLİYOR?
+                # >>> produce satırı. Anahtar customerID.
+                # ======================================================================
                 producer.produce(TOPIC, key=rec["customerID"], value=json.dumps(rec), on_delivery=on_delivery)
                 # Teslim bildirimlerini (on_delivery) işle.
                 producer.poll(0)
                 if event_id % 50 == 0:
+                    # ======================================================================
+                    # >>> HIZ NASIL SABİT TUTULUYOR?
+                    # >>> Her mesajdan sonra gereken süre kadar beklenir.
+                    # ======================================================================
                     log.info("sent %d messages (acked %d, failed %d)", event_id, delivered["ok"], delivered["err"])
                 # Hızı sabit tut: saniyede RATE mesaj olacak kadar bekle.
                 sleep_for = interval - (time.time() - started)

@@ -2,6 +2,10 @@
 
 -- Arşiv tablosu: Kafka'dan gelen her ham mesaj olduğu gibi saklanır.
 -- Grup B (arşivleyici) yazar.
+-- ======================================================================
+-- >>> HAM MESAJ TABLOSU NEREDE?
+-- >>> raw_events.
+-- ======================================================================
 CREATE TABLE IF NOT EXISTS raw_events (
     kafka_partition INT         NOT NULL,
     kafka_offset    BIGINT      NOT NULL,
@@ -17,6 +21,10 @@ CREATE TABLE IF NOT EXISTS raw_events (
 
 -- Tahmin tablosu: Spark'ın işlediği her olay için bir satır.
 -- Grup A (Spark, foreachBatch) yazar.
+-- ======================================================================
+-- >>> TAHMİN TABLOSU NEREDE?
+-- >>> predictions.
+-- ======================================================================
 CREATE TABLE IF NOT EXISTS predictions (
     -- Kafka'daki konum: kaydın hangi mesajdan geldiğini gösterir.
     kafka_partition  INT         NOT NULL,
@@ -41,6 +49,10 @@ CREATE TABLE IF NOT EXISTS predictions (
     prediction       SMALLINT    NOT NULL,
     churn_actual     SMALLINT,
     risk_band        TEXT,
+    -- ======================================================================
+    -- >>> AYNI KAYIT İKİ KEZ YAZILIRSA?
+    -- >>> Anahtar: partition + offset. İkincisi yazılmaz.
+    -- ======================================================================
     PRIMARY KEY (kafka_partition, kafka_offset)
 );
 CREATE INDEX IF NOT EXISTS predictions_event_time_idx ON predictions (event_time);
@@ -75,6 +87,10 @@ CREATE TABLE IF NOT EXISTS model_metrics (
 );
 
 -- Grafana için salt okunur kullanıcı.
+-- ======================================================================
+-- >>> GRAFANA VERİTABANINA NASIL BAĞLANIYOR?
+-- >>> Yalnızca okuyabilen grafana kullanıcısı.
+-- ======================================================================
 CREATE USER grafana WITH PASSWORD 'grafana';
 GRANT SELECT ON ALL TABLES IN SCHEMA public TO grafana;
 ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO grafana;
