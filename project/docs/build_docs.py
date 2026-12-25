@@ -1,11 +1,11 @@
-"""Builds the project documentation (HTML -> PDF).
+"""Proje dokümantasyonunu üretir (HTML -> PDF).
 
-    python docs/make_figures.py      # charts
-    python docs/build_docs.py        # writes docs/documentation.html
-    (the PDF is printed from the HTML with a headless Chromium/Edge browser)
+    python docs/make_figures.py      # grafikler
+    python docs/build_docs.py        # docs/documentation.html dosyasını yazar
+    (PDF, HTML'den headless Chromium/Edge tarayıcısıyla yazdırılır)
 
-All numbers are read from models/metrics.json and docs/evidence/live_results.json,
-so the document always matches the last run.
+Tüm sayılar models/metrics.json ve docs/evidence/live_results.json dosyalarından okunur;
+böylece doküman her zaman son çalıştırmayla uyumludur.
 """
 import base64
 import html
@@ -38,7 +38,7 @@ def f3(x):
 
 
 def evidence(name, start=None, stop=None):
-    """Kafka CLI output, trimmed to the columns that matter so it fits the page width."""
+    """Kafka CLI çıktısı; sayfa genişliğine sığması için yalnızca önemli sütunlar bırakılır."""
     text = open(os.path.join(DOCS, "evidence", name), encoding="utf-8-sig").read().strip("\n")
     out = []
     for line in text.splitlines()[start:stop]:
@@ -72,7 +72,7 @@ def console_sample():
     return html.escape("\n".join(out))
 
 
-# --------------------------------------------------------------------------- diagrams
+# --------------------------------------------------------------------------- diyagramlar
 def box(x, y, w, h, title, lines=(), fill="#EEF2FF", stroke="#6366F1", title_color="#1E1B4B"):
     s = [f'<rect x="{x}" y="{y}" width="{w}" height="{h}" rx="8" fill="{fill}" stroke="{stroke}" stroke-width="1.4"/>',
          f'<text x="{x + w / 2}" y="{y + 19}" text-anchor="middle" class="bt" fill="{title_color}">{title}</text>']
@@ -115,12 +115,12 @@ orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#475569"/></marke
 
 def architecture_svg():
     s = [f'<svg viewBox="0 0 1000 600" xmlns="http://www.w3.org/2000/svg" class="diagram">{SVG_DEFS}']
-    # lanes
+    # şeritler
     s.append('<rect x="5" y="5" width="990" height="118" rx="10" fill="#F8FAFC" stroke="#E2E8F0"/>')
     s.append('<text x="18" y="24" class="lane">OFFLINE (RUN ONCE)</text>')
     s.append('<rect x="5" y="135" width="990" height="458" rx="10" fill="#F8FAFC" stroke="#E2E8F0"/>')
     s.append('<text x="18" y="154" class="lane">ONLINE (STREAMING)</text>')
-    # offline row
+    # çevrimdışı satır
     s.append(box(20, 40, 165, 66, "Telco CSV (Kaggle)", ["7,043 customers × 21 cols"], "#F1F5F9", "#64748B"))
     s.append(box(225, 40, 175, 66, "prepare (pandas)", ["stratified split, seed 42", "history 80 % · stream 20 %"],
                  "#F1F5F9", "#64748B"))
@@ -130,12 +130,12 @@ def architecture_svg():
                  "#ECFDF5", "#10B981", "#064E3B"))
     s.append(arrow(185, 73, 223, 73)); s.append(arrow(400, 73, 438, 73))
     s.append(arrow(670, 73, 708, 73, "save"))
-    # online row
+    # çevrimiçi satır
     s.append(box(20, 300, 120, 66, "stream.csv", ["1,409 rows", "(unseen customers)"], "#F1F5F9", "#64748B"))
     s.append(box(170, 285, 135, 96, "Producer", ["Python, confluent-kafka", "1 JSON msg per row", "2 msg/s, key=customerID",
                                                  "acks=all, idempotent"], "#EFF6FF", "#3B82F6", "#1E3A8A"))
     s.append(arrow(140, 333, 168, 333))
-    # kafka cluster
+    # Kafka kümesi
     s.append('<rect x="335" y="170" width="250" height="300" rx="10" fill="#FFFBEB" stroke="#F59E0B" stroke-width="1.6"/>')
     s.append('<text x="460" y="190" text-anchor="middle" class="bt" fill="#78350F">Apache Kafka 4.1 cluster (KRaft)</text>')
     s.append('<text x="460" y="205" text-anchor="middle" class="bs">topic "telco-events" · 3 partitions · RF 2</text>')
@@ -146,24 +146,24 @@ def architecture_svg():
     s.append('<text x="460" y="439" text-anchor="middle" class="bs">(cluster metadata, leader election; no ZooKeeper)</text>')
     s.append('<text x="460" y="455" text-anchor="middle" class="bs">retention 7 days · min.insync.replicas 1</text>')
     s.append(arrow(305, 333, 333, 333, "push", dy=-8))
-    # spark
+    # Spark
     s.append(box(625, 170, 200, 200, "Spark Structured Streaming", [
         "consumer group A · Spark 4.0.1", "readStream.format(\"kafka\")", "from_json → typed columns",
         "PipelineModel.transform()", "SQL clean → impute → one-hot", "→ assemble → scale → LR",
         "foreachBatch, trigger 5 s", "checkpoint (exactly-once)", "Spark UI :4040"], "#ECFDF5", "#10B981", "#064E3B"))
     s.append(arrow(585, 255, 623, 255, "pull", dy=-8))
     s.append(arrow(820, 106, 760, 168, "load at start", dx=38, dy=0))
-    # archiver
+    # arşivleyici
     s.append(box(625, 395, 200, 66, "Archive consumer", ["consumer group B (Python)", "raw JSON → raw_events"],
                  "#F5F3FF", "#8B5CF6", "#4C1D95"))
     s.append(arrow(585, 428, 623, 428, "pull", dy=-8))
-    # postgres
+    # PostgreSQL
     s.append(box(855, 210, 130, 150, "PostgreSQL 16", ["predictions", "stream_progress", "model_metrics", "raw_events",
                                                        "", "PK = (partition,", "offset): idempotent", "upsert"],
                  "#EFF6FF", "#3B82F6", "#1E3A8A"))
     s.append(arrow(825, 270, 853, 270))
     s.append(arrow(825, 428, 900, 362))
-    # grafana
+    # Grafana
     s.append(box(855, 470, 130, 96, "Grafana 12.4", ["15 panels, SQL", "refresh every 5 s", ":3000"],
                  "#FFF1F2", "#F43F5E", "#881337"))
     s.append(arrow(920, 468, 920, 362, "read", dx=18, dy=0))
@@ -187,7 +187,7 @@ def sequence_svg():
         nonlocal y
         xa, xb = X[a], X[b]
         if a == b:
-            # the last lifeline has no room on the right: put its label on the left
+            # son yaşam çizgisinin sağında yer yok: etiketi sola koy
             tx, anchor = (xa - 8, "end") if xa > 850 else (xa + 36, "start")
             s.append(f'<path d="M{xa},{y - 6} h28 v16 h-24" fill="none" stroke="#475569" stroke-width="1.5" '
                      f'marker-end="url(#ah)"/><text x="{tx}" y="{y + 6}" text-anchor="{anchor}" class="al">'
@@ -223,7 +223,7 @@ def sequence_svg():
     return "\n".join(s)
 
 
-# --------------------------------------------------------------------------- content
+# --------------------------------------------------------------------------- içerik
 models_rows = "\n".join(
     f"<tr{' class=best' if n == BEST else ''}><td>{n}{' ★' if n == BEST else ''}</td>"
     f"<td>{', '.join(f'{k}={v}' for k, v in m['params'].items())}</td><td>{f3(m['cv_auc'])}</td>"

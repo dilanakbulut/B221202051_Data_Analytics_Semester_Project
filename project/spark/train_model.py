@@ -1,19 +1,19 @@
-"""Offline training: fit and compare three MLlib pipelines on the history data,
-then save the best fitted pipeline for the streaming job.
+"""Çevrimdışı eğitim: geçmiş veri üzerinde üç MLlib pipeline'ı eğitilir ve karşılaştırılır,
+sonra en iyi pipeline akış işi için kaydedilir.
 
-Steps (slide "Train offline, predict on the stream"):
-  01 Split      - history.csv was produced by the data-prep job; here it is split
-                  again into train (80 %) and test (20 %).
-  02 Pre-process- SQL cleaning, imputation, one-hot encoding, scaling (common.py).
-  03 Train      - Logistic Regression, Random Forest and Gradient-Boosted Trees,
-                  each tuned with 3-fold cross-validation on the training set.
-                  The feature stages are fitted once on the training set (their
-                  statistics - medians, category vocabularies, mean/std - do not
-                  use the label), then only the classifier is cross-validated on
-                  the cached feature vectors. The saved model is the complete
-                  PipelineModel: feature stages + best classifier.
-  04 Evaluate   - AUC-ROC, AUC-PR, accuracy, precision, recall, F1 on the test set.
-  05 Save       - the pipeline with the best cross-validated AUC -> /models/churn_pipeline
+Adımlar:
+  01 Ayırma     - history.csv veri hazırlama işinde üretildi; burada yeniden
+                  eğitim (%80) ve test (%20) olarak ayrılır.
+  02 Ön işleme  - SQL temizliği, eksik değer doldurma, one-hot encoding, ölçekleme (common.py).
+  03 Eğitim     - Logistic Regression, Random Forest ve Gradient-Boosted Trees;
+                  her biri eğitim kümesinde 3 katlı çapraz doğrulama ile ayarlanır.
+                  Özellik aşamaları eğitim kümesinde bir kez öğrenilir (istatistikleri
+                  - medyanlar, kategori listeleri, ortalama/standart sapma - etiketi
+                  kullanmaz); sonra yalnızca sınıflandırıcı, önbelleğe alınmış özellik
+                  vektörleri üzerinde çapraz doğrulanır. Kaydedilen model tam
+                  PipelineModel'dir: özellik aşamaları + en iyi sınıflandırıcı.
+  04 Değerlendirme - test kümesinde AUC-ROC, AUC-PR, accuracy, precision, recall, F1.
+  05 Kayıt      - çapraz doğrulama AUC değeri en yüksek pipeline -> /models/churn_pipeline
 """
 import json
 import os
@@ -42,7 +42,7 @@ SEED = 42
 
 
 def class_weights(df):
-    """Balanced weights: w_c = N / (2 * N_c), so both classes weigh the same in total."""
+    """Dengeli ağırlıklar: w_c = N / (2 * N_c); böylece iki sınıfın toplam ağırlığı eşit olur."""
     counts = {r["label"]: r["count"] for r in df.groupBy("label").count().collect()}
     n = sum(counts.values())
     w = {k: n / (2.0 * v) for k, v in counts.items()}
@@ -73,7 +73,7 @@ def evaluate(pred):
 
 
 def feature_names(featurized):
-    """Names of the entries of the feature vector, read from the assembler metadata."""
+    """Özellik vektöründeki girdilerin adları; assembler meta verisinden okunur."""
     meta = featurized.schema["raw_features"].metadata["ml_attr"]["attrs"]
     names = {}
     for group in meta.values():
@@ -122,7 +122,7 @@ def main() -> int:
         ),
     }
 
-    # 02 Pre-process: fit the feature stages once and cache the feature vectors.
+    # 02 Ön işleme: özellik aşamaları bir kez öğrenilir ve özellik vektörleri önbelleğe alınır.
     # Ön işleme adımlarını yalnızca eğitim verisinden öğren (fit).
     prep = Pipeline(stages=preprocessing_stages()).fit(train)
     cols = ["features", "label", "class_weight"]
@@ -151,12 +151,12 @@ def main() -> int:
         metrics = evaluate(pred)
         metrics.update(cv_auc=cv_model.avgMetrics[best_idx], params=params,
                        train_seconds=round(time.time() - t0, 1))
-        # Full pipeline = fitted feature stages + tuned classifier (refit on all training rows).
+        # Tam pipeline = öğrenilmiş özellik aşamaları + ayarlanmış sınıflandırıcı (tüm eğitim satırlarıyla yeniden eğitilmiş).
         results[name], fitted[name] = metrics, PipelineModel(stages=prep.stages + [cv_model.bestModel])
         print(f"[train] {name:18s} cv_auc={metrics['cv_auc']:.4f} test_auc={metrics['auc']:.4f} "
               f"acc={metrics['accuracy']:.4f} f1={metrics['f1']:.4f} params={params} "
               f"({metrics['train_seconds']}s)")
-        # Keep test-set scores for the ROC curves in the documentation.
+        # Dokümantasyondaki ROC eğrileri için test skorlarını sakla.
         scores = pred.select(F.col("label").cast("int").alias("label"),
                              vector_to_array("probability")[1].alias("probability")).collect()
         with open(os.path.join(MODEL_DIR, f"test_scores_{name}.csv"), "w", newline="") as fh:
@@ -169,7 +169,7 @@ def main() -> int:
     best_model = fitted[best_name]
     print(f"[train] best model by cross-validated AUC: {best_name}")
 
-    # Interpretability: feature importances (trees) or coefficients (LR).
+    # Yorumlanabilirlik: özellik önemleri (ağaçlar) ya da katsayılar (LR).
     names = feature_names(test_featurized)
     clf_model = best_model.stages[-1]
     if hasattr(clf_model, "featureImportances"):

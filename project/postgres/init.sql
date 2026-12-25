@@ -1,7 +1,7 @@
--- Results store for the streaming system (executed once when the container is created).
+-- Akış sisteminin sonuç deposu (container oluşturulurken bir kez çalıştırılır).
 
 -- Arşiv tablosu: Kafka'dan gelen her ham mesaj olduğu gibi saklanır.
--- Group B: every raw event exactly as it arrived from Kafka.
+-- Grup B (arşivleyici) yazar.
 CREATE TABLE IF NOT EXISTS raw_events (
     kafka_partition INT         NOT NULL,
     kafka_offset    BIGINT      NOT NULL,
@@ -16,7 +16,7 @@ CREATE TABLE IF NOT EXISTS raw_events (
 );
 
 -- Tahmin tablosu: Spark'ın işlediği her olay için bir satır.
--- Group A: one row per scored event, written by Spark foreachBatch.
+-- Grup A (Spark, foreachBatch) yazar.
 CREATE TABLE IF NOT EXISTS predictions (
     -- Kafka'daki konum: kaydın hangi mesajdan geldiğini gösterir.
     kafka_partition  INT         NOT NULL,
@@ -45,7 +45,7 @@ CREATE TABLE IF NOT EXISTS predictions (
 );
 CREATE INDEX IF NOT EXISTS predictions_event_time_idx ON predictions (event_time);
 
--- Spark's StreamingQueryProgress for every non-empty micro-batch.
+-- Boş olmayan her mikro-batch için Spark'ın StreamingQueryProgress bilgisi.
 CREATE TABLE IF NOT EXISTS stream_progress (
     batch_id               BIGINT PRIMARY KEY,
     ts                     TIMESTAMPTZ NOT NULL,
@@ -57,7 +57,7 @@ CREATE TABLE IF NOT EXISTS stream_progress (
     query_planning_ms      BIGINT
 );
 
--- Offline test-set metrics of the candidate models (written at stream start-up).
+-- Aday modellerin çevrimdışı test metrikleri (akış başlarken yazılır).
 CREATE TABLE IF NOT EXISTS model_metrics (
     model       TEXT PRIMARY KEY,
     is_best     BOOLEAN NOT NULL,
@@ -74,7 +74,7 @@ CREATE TABLE IF NOT EXISTS model_metrics (
     trained_at  TIMESTAMPTZ
 );
 
--- Read-only user for Grafana.
+-- Grafana için salt okunur kullanıcı.
 CREATE USER grafana WITH PASSWORD 'grafana';
 GRANT SELECT ON ALL TABLES IN SCHEMA public TO grafana;
 ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO grafana;

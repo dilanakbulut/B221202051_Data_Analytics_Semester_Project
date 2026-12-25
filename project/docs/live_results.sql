@@ -1,4 +1,4 @@
--- Summary of a finished streaming run, as one JSON document (used by docs/build_docs.py):
+-- Biten bir akış çalıştırmasının tek JSON belgesi olarak özeti (docs/build_docs.py kullanır):
 --   docker compose exec -T postgres psql -U spark -d analytics -At -f - < docs/live_results.sql > docs/evidence/live_results.json
 WITH p AS (SELECT * FROM predictions),
 c AS (
@@ -13,7 +13,7 @@ lat AS (
          percentile_cont(0.95) WITHIN GROUP (ORDER BY latency_ms) AS p95,
          max(latency_ms) AS max
   FROM p),
--- steady state = every batch except the backlog batches (start-up and after the restart test)
+-- kararlı durum = birikme (backlog) batch'leri dışındaki tüm batch'ler (başlangıç ve yeniden başlatma testi sonrası)
 steady AS (
   SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY latency_ms) AS p50,
          percentile_cont(0.95) WITHIN GROUP (ORDER BY latency_ms) AS p95,

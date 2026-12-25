@@ -1,15 +1,15 @@
-"""Kafka producer: replays the *stream* part of the dataset row by row.
+"""Kafka producer: veri setinin *stream* parçasını satır satır yeniden gönderir.
 
-Each CSV row becomes one JSON message on the topic. The customerID is used as
-the message key, so Kafka's default partitioner spreads the customers over the
-three partitions while keeping all events of one customer in order.
+Her CSV satırı topic'e bir JSON mesajı olarak yazılır. customerID mesaj anahtarı
+olarak kullanılır; Kafka'nın varsayılan partitioner'ı müşterileri üç partition'a
+dağıtır ve aynı müşterinin tüm olaylarını sırasıyla tutar.
 
-Two fields are added to every record:
-  * event_id   - sequence number of the message in this run
-  * event_time - UTC timestamp at which the event was produced
+Her kayda iki alan eklenir:
+  * event_id   - mesajın bu çalıştırmadaki sıra numarası
+  * event_time - olayın üretildiği UTC zaman damgası
 
-The true label (Churn) is sent as ``churn_label``. The model never sees it:
-it is only used by the dashboard to monitor live accuracy.
+Gerçek etiket (Churn) ``churn_label`` olarak gönderilir. Model bunu hiç görmez:
+yalnızca dashboard'da canlı doğruluğu izlemek için kullanılır.
 """
 import csv
 import json
@@ -26,9 +26,9 @@ from confluent_kafka.admin import AdminClient
 BOOTSTRAP = os.environ.get("KAFKA_BOOTSTRAP", "kafka1:19092,kafka2:19092,kafka3:19092")
 TOPIC = os.environ.get("KAFKA_TOPIC", "telco-events")
 CSV_PATH = os.environ.get("STREAM_CSV", "/data/stream.csv")
-RATE = float(os.environ.get("RATE", "2"))          # messages per second
+RATE = float(os.environ.get("RATE", "2"))          # saniyedeki mesaj sayısı
 LOOP = os.environ.get("LOOP", "false").lower() == "true"
-MAX_MESSAGES = int(os.environ.get("MAX_MESSAGES", "0"))  # 0 = no limit
+MAX_MESSAGES = int(os.environ.get("MAX_MESSAGES", "0"))  # 0 = sınır yok
 
 INT_FIELDS = {"SeniorCitizen", "tenure"}
 FLOAT_FIELDS = {"MonthlyCharges"}
@@ -73,8 +73,8 @@ def to_record(row: dict, event_id: int) -> dict:
         elif key in FLOAT_FIELDS:
             rec[key] = float(value)
         else:
-            # TotalCharges stays a string on purpose: the raw data contains
-            # blanks, and cleaning is the job of the Spark pipeline.
+            # TotalCharges bilerek metin olarak bırakılır: ham veride boş değerler
+            # vardır ve temizlik Spark pipeline'ının işidir.
             rec[key] = value
     rec["event_id"] = event_id
     rec["event_time"] = datetime.now(timezone.utc).isoformat(timespec="milliseconds")
@@ -85,8 +85,8 @@ def main() -> int:
     wait_for_topic()
     producer = Producer({
         "bootstrap.servers": BOOTSTRAP,
-        "acks": "all",                 # wait for all in-sync replicas
-        "enable.idempotence": True,    # no duplicates on retry
+        "acks": "all",                 # tüm eşzamanlı (in-sync) kopyaların onayını bekle
+        "enable.idempotence": True,    # yeniden denemede yinelenen mesaj oluşmaz
         "linger.ms": 5,
         "client.id": "telco-producer",
     })

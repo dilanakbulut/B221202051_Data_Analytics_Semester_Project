@@ -1,9 +1,9 @@
-"""Split the Telco Customer Churn dataset into a *history* part (used to train
-and test the model offline) and a *stream* part (replayed through Kafka as if
-the customers were arriving live).
+"""Telco Customer Churn veri setini iki parçaya ayırır: *history* (modeli çevrimdışı
+eğitmek ve test etmek için) ve *stream* (müşteriler canlı geliyormuş gibi
+Kafka üzerinden yeniden gönderilir).
 
-The split is stratified on the target so both parts keep the original
-churn rate (~26.5 %). A fixed seed makes the split reproducible.
+Ayrım hedef değişkene göre katmanlıdır; böylece iki parça da özgün iptal
+oranını (~%26,5) korur. Sabit seed, ayrımı tekrarlanabilir kılar.
 """
 import os
 import sys
@@ -28,13 +28,13 @@ def main() -> int:
     print(f"[prepare] loaded {len(df)} rows x {df.shape[1]} columns from {SRC}")
 
     # Akış verisi: her sınıftan (Churn Yes/No) aynı oranda örnek al; iptal oranı korunur.
-    # Stratified sampling: take the same fraction from each class.
+    # Buna katmanlı örnekleme (stratified sampling) denir.
     stream = df.groupby("Churn", group_keys=False).sample(frac=STREAM_FRACTION, random_state=SEED)
     # Akışa ayrılmayan müşteriler geçmiş veri (eğitim + test) olur.
     history = df.drop(stream.index)
 
     # Akış kayıtlarını karıştır: iptal edenler ve etmeyenler karışık sırayla gelsin.
-    # Shuffle the stream so churners and non-churners arrive interleaved.
+    # Böylece akış gerçek müşteri trafiğine benzer.
     stream = stream.sample(frac=1.0, random_state=SEED).reset_index(drop=True)
     history = history.reset_index(drop=True)
 

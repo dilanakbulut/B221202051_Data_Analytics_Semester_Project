@@ -1,7 +1,7 @@
-"""Generates grafana/dashboards/churn-monitor.json (run: python grafana/build_dashboard.py).
+"""grafana/dashboards/churn-monitor.json dosyasını üretir (çalıştırma: python grafana/build_dashboard.py).
 
-Writing the dashboard as code keeps the 15 panel queries readable and reviewable.
-Grafana loads the generated JSON through file provisioning at start-up.
+Dashboard'u kod olarak yazmak, 15 panel sorgusunu okunabilir ve incelenebilir tutar.
+Grafana, üretilen JSON dosyasını başlangıçta file provisioning ile yükler.
 """
 import json
 import os
@@ -54,7 +54,7 @@ def color_override(name, color):
 TF = "$__timeFilter(event_time)"
 
 panels = [
-    # ---------------------------------------------------------------- row 1: KPIs
+    # ---------------------------------------------------------------- satır 1: KPI'lar
     # Üst satırdaki sayaçlar. Her biri predictions tablosuna bir SQL sorgusu atar.
     stat("Events / min", (0, 0, 4, 4),
          "SELECT count(*) AS value FROM predictions WHERE event_time > now() - interval '1 minute'",
@@ -85,7 +85,7 @@ panels = [
          desc="Average time from event creation in the producer to the row being written by Spark "
               "(last minute). Bounded by the 5 s trigger interval."),
 
-    # ---------------------------------------------------------------- row 2
+    # ---------------------------------------------------------------- satır 2
     panel("timeseries", "Events and churn alerts per minute", (0, 4, 16, 8),
           [target(f"""SELECT $__timeGroupAlias(event_time, '1m'), count(*) AS "events",
                      sum(prediction) AS "churn alerts"
@@ -127,7 +127,7 @@ UNION ALL SELECT 'AUC-ROC', best.auc, NULL FROM best, live
                       "properties": [{"id": "custom.cellOptions", "value": {"type": "color-text"}},
                                      {"id": "color", "value": {"mode": "fixed", "fixedColor": "green"}}]}]),
 
-    # ---------------------------------------------------------------- row 3
+    # ---------------------------------------------------------------- satır 3
     panel("timeseries", "Spark throughput (rows / s per micro-batch)", (0, 12, 12, 7),
           [target("""SELECT ts AS "time", input_rows_per_sec AS "input rate",
                      processed_rows_per_sec AS "processing rate"
@@ -153,7 +153,7 @@ UNION ALL SELECT 'AUC-ROC', best.auc, NULL FROM best, live
                      color_override("max event latency", "#FF9830"),
                      color_override("batch duration", "#B877D9")]),
 
-    # ---------------------------------------------------------------- row 4
+    # ---------------------------------------------------------------- satır 4
     panel("barchart", "Churn rate by contract type (predicted vs. actual)", (0, 19, 8, 8),
           [target(f"""SELECT contract, avg(prediction) AS "predicted", avg(churn_actual) AS "actual"
                      FROM predictions WHERE {TF} GROUP BY contract ORDER BY contract""")],
@@ -197,7 +197,7 @@ UNION ALL SELECT 'AUC-ROC', best.auc, NULL FROM best, live
           overrides=[color_override("Spark (group A)", "#5794F2"),
                      color_override("archive (group B)", "#B877D9")]),
 
-    # ---------------------------------------------------------------- row 5
+    # ---------------------------------------------------------------- satır 5
     # Tablo: modelin 'iptal eder' dediği son 20 müşteri.
     panel("table", "Latest churn alerts", (0, 27, 15, 9),
           [target(f"""SELECT event_time AS "time", customer_id AS "customer", tenure AS "tenure",

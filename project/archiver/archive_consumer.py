@@ -1,10 +1,10 @@
-"""Consumer group B (archive): stores every raw event in PostgreSQL.
+"""Tüketici grubu B (arşiv): gelen her ham olayı PostgreSQL'e kaydeder.
 
-It runs in its own consumer group ("telco-archive"), so it receives a full
-copy of the stream independently of Spark. Offsets are committed only after
-the rows are in the database (at-least-once); the primary key
-(kafka_partition, kafka_offset) plus ON CONFLICT DO NOTHING turns re-delivery
-into a no-op, so the archive holds each event exactly once.
+Kendi tüketici grubunda ("telco-archive") çalışır; bu yüzden akışın tam bir
+kopyasını Spark'tan bağımsız olarak alır. Offset'ler ancak satırlar veritabanına
+yazıldıktan sonra bildirilir (at-least-once); birincil anahtar
+(kafka_partition, kafka_offset) ve ON CONFLICT DO NOTHING, tekrar gelen mesajı
+etkisiz kılar; böylece arşivde her olay tam olarak bir kez bulunur.
 """
 import json
 import logging

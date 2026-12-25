@@ -1,4 +1,4 @@
-# Small image shared by the data-prep job, the Kafka producer and the archive consumer.
+# Veri hazırlama işi, Kafka producer ve arşiv tüketicisinin ortak kullandığı küçük imaj.
 FROM python:3.12-slim
 ENV PYTHONUNBUFFERED=1
 WORKDIR /app

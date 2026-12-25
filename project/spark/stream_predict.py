@@ -1,13 +1,13 @@
-"""Spark Structured Streaming consumer (consumer group A).
+"""Spark Structured Streaming tüketicisi (tüketici grubu A).
 
-  Kafka topic "telco-events"  --readStream-->  parse JSON into columns
-      --> saved MLlib pipeline (same pre-processing as training) --> predictions
-      --> foreachBatch: upsert into PostgreSQL + print a sample of the batch
+  Kafka topic "telco-events"  --readStream-->  JSON içeriğini sütunlara ayır
+      --> kaydedilmiş MLlib pipeline'ı (eğitimdekiyle aynı ön işleme) --> tahminler
+      --> foreachBatch: PostgreSQL'e yaz + batch'ten bir örnek yazdır
 
-The sink is idempotent: the primary key (kafka_partition, kafka_offset) and
-ON CONFLICT DO NOTHING mean that a micro-batch replayed after a crash (Spark
-re-runs the last uncommitted batch from the checkpoint) never creates
-duplicate rows, which gives exactly-once results end to end.
+Yazma işlemi idempotent'tir: birincil anahtar (kafka_partition, kafka_offset) ve
+ON CONFLICT DO NOTHING sayesinde, bir çökmeden sonra yeniden çalışan mikro-batch
+(Spark son tamamlanmamış batch'i checkpoint'ten tekrar çalıştırır) yinelenen
+satır oluşturmaz; bu da uçtan uca exactly-once sonuç verir.
 """
 import json
 import os
@@ -59,7 +59,7 @@ def pg_connect():
 
 
 def publish_model_metrics():
-    """Copy the offline test-set metrics into PostgreSQL so the dashboard can show them."""
+    """Çevrimdışı test metriklerini PostgreSQL'e kopyalar; dashboard bunları gösterir."""
     with open(os.path.join(MODEL_DIR, "metrics.json")) as fh:
         summary = json.load(fh)
     rows = [(name, name == summary["best_model"], m["auc"], m["pr_auc"], m["accuracy"], m["precision"],
@@ -74,7 +74,7 @@ def publish_model_metrics():
 
 
 class ProgressToPostgres(StreamingQueryListener):
-    """Stores Spark's own progress report (input rate, processing rate, durations) per batch."""
+    """Spark'ın kendi ilerleme raporunu (giriş hızı, işleme hızı, süreler) batch bazında saklar."""
 
     def __init__(self):
         self.conn = pg_connect()
@@ -97,7 +97,7 @@ class ProgressToPostgres(StreamingQueryListener):
                             (p.batchId, p.timestamp, p.numInputRows, p.inputRowsPerSecond,
                              p.processedRowsPerSecond, d.get("triggerExecution"), d.get("addBatch"),
                              d.get("queryPlanning")))
-        except Exception as exc:  # monitoring must never stop the stream
+        except Exception as exc:  # izleme hiçbir zaman akışı durdurmamalı
             print(f"[stream] progress write failed: {exc}", flush=True)
 
     def onQueryIdle(self, event):
@@ -166,7 +166,7 @@ def main() -> int:
            .load())
 
     # Mesajın JSON içeriğini sütunlara ayır; partition ve offset bilgisini de sakla.
-    # Parse the JSON value into typed columns; keep Kafka metadata for traceability.
+    # Kafka meta verisi izlenebilirlik için tutulur.
     events = (raw.select(F.col("partition").alias("kafka_partition"),
                          F.col("offset").alias("kafka_offset"),
                          F.col("timestamp").alias("kafka_ts"),

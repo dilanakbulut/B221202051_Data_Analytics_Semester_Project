@@ -1,9 +1,9 @@
-"""Figures for the project documentation (run on the host after training):
+"""Proje dokümantasyonu için şekiller (eğitimden sonra ana makinede çalıştırılır):
 
     python docs/make_figures.py
 
-Reads data/Telco-Customer-Churn.csv, models/metrics.json and
-models/test_scores_*.csv and writes PNGs into docs/figures/.
+data/Telco-Customer-Churn.csv, models/metrics.json ve
+models/test_scores_*.csv dosyalarını okur; PNG dosyalarını docs/figures/ klasörüne yazar.
 """
 import json
 import os
@@ -43,7 +43,7 @@ def eda():
     df = pd.read_csv(os.path.join(ROOT, "data", "Telco-Customer-Churn.csv"))
     df["churn"] = (df["Churn"] == "Yes").astype(int)
 
-    # 1) churn rate by the three strongest categorical drivers
+    # 1) en güçlü üç kategorik etkene göre iptal oranı
     fig, axes = plt.subplots(1, 3, figsize=(11, 3.3), sharey=True)
     for ax, col in zip(axes, ["Contract", "InternetService", "PaymentMethod"]):
         rate = df.groupby(col)["churn"].mean().sort_values(ascending=False)
@@ -62,7 +62,7 @@ def eda():
                  fontsize=8, ha="right")
     save(fig, "eda_churn_by_category.png")
 
-    # 2) tenure and monthly charges by class
+    # 2) sınıfa göre abonelik süresi ve aylık ücret
     fig, axes = plt.subplots(1, 2, figsize=(11, 3.3))
     bins = np.arange(0, 75, 3)
     for label, color, name in ((0, STAY, "stayed"), (1, CHURN, "churned")):
@@ -76,7 +76,7 @@ def eda():
         ax.set_ylabel("density"); ax.legend()
     save(fig, "eda_numeric.png")
 
-    # 3) class balance + split sizes
+    # 3) sınıf dengesi ve veri ayrımı boyutları
     hist = pd.read_csv(os.path.join(ROOT, "data", "history.csv"))
     stream = pd.read_csv(os.path.join(ROOT, "data", "stream.csv"))
     fig, ax = plt.subplots(figsize=(5.4, 2.6))
@@ -103,7 +103,7 @@ def model_figures():
     summary = json.load(open(path))
     models = summary["models"]
 
-    # ROC curves on the test set
+    # Test kümesinde ROC eğrileri
     fig, axes = plt.subplots(1, 2, figsize=(11, 3.8))
     for name in models:
         sc = pd.read_csv(os.path.join(ROOT, "models", f"test_scores_{name}.csv"))
@@ -123,7 +123,7 @@ def model_figures():
         ax.legend(loc="lower right" if ax is axes[0] else "upper right", fontsize=8.5)
     save(fig, "roc_pr.png")
 
-    # metric comparison
+    # metrik karşılaştırması
     keys = [("auc", "AUC-ROC"), ("accuracy", "Accuracy"), ("precision", "Precision"),
             ("recall", "Recall"), ("f1", "F1 (churn)")]
     fig, ax = plt.subplots(figsize=(11, 3.2))
@@ -137,7 +137,7 @@ def model_figures():
     ax.set_title("Test-set metrics of the three tuned pipelines"); ax.legend(ncol=3, loc="upper right")
     save(fig, "model_comparison.png")
 
-    # top features of the best model
+    # en iyi modelin en önemli özellikleri
     tf = summary["top_features"]
     names = [n.replace("_imp", "").replace("_ohe_", " = ") for n, _ in tf["values"]][:12][::-1]
     vals = [v for _, v in tf["values"]][:12][::-1]
@@ -153,12 +153,12 @@ def model_figures():
 
 
 def gantt():
-    """Actual timeline: project start 24 Oct 2026, documentation finished 16 Nov 2026."""
+    """Gerçek zaman çizelgesi: proje başlangıcı 24 Ekim 2026, dokümantasyon bitişi 16 Kasım 2026."""
     import datetime as dt
     import matplotlib.dates as mdates
 
     d = lambda day, month: dt.date(2026, month, day)
-    tasks = [  # (task, first day, last day, done)
+    tasks = [  # (görev, ilk gün, son gün, tamamlandı)
         ("Choose scenario and dataset, explore data", d(24, 10), d(27, 10), True),
         ("Docker set-up, Kafka cluster (3 brokers, KRaft)", d(28, 10), d(31, 10), True),
         ("Kafka producer", d(31, 10), d(2, 11), True),
